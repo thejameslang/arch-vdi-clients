@@ -27,15 +27,15 @@ The owner uses this repo to reinstall two VDI clients on a fresh Arch-based syst
    `omnissa-horizon-client-*.pkg.tar.zst` with `sudo pacman -U …`.
 3. Before the first launch, have them create
    `/etc/omnissa/horizon-mandatory-config` containing
-   `view.enableDataSharing = "FALSE"`. After the first launch, verify the setting
-   took effect, and update horizon/README.md with the result. It wasn't verified
-   when this was written.
+   `view.enableDataSharing = "FALSE"`. After the first launch, confirm Data Sharing
+   is unchecked in the client's settings window (already verified on 2609-1; see
+   `horizon/README.md`).
 4. **Dark theme fix (KDE only).** If the desktop is KDE Plasma with a dark color
    scheme (`~/.config/gtk-3.0/colors.css` exists and the theme is dark), install
    `horizon/horizon-light` and the launcher copy as described in horizon/README.md
    ("Unreadable dialogs with a dark KDE theme"). Everything goes in the user's home
    folder, so no sudo is needed. Check with
-   `tr '\0' '\n' < /proc/$(pgrep -f /usr/lib/omnissa/horizon/bin/horizon-client | head -1)/environ | grep XDG_CONFIG_HOME`
+   `pid=$(pgrep -f /usr/lib/omnissa/horizon/bin/horizon-client | head -1); [ -n "$pid" ] && tr '\0' '\n' < "/proc/$pid/environ" | grep XDG_CONFIG_HOME`
    after a relaunch; it should point at `~/.local/share/horizon-light-config`.
 
 ## Citrix Workspace (icaclient)
@@ -45,8 +45,8 @@ in README.md and are also in `citrix/local-changes.patch` (against AUR commit
 `77eafb5`).
 
 1. **Check versions.** Compare `pkgver` in `citrix/icaclient/PKGBUILD` with:
-   - the version on Citrix's download page, which is
-     `url` in the PKGBUILD; look for `linuxx64-<version>.tar.gz`
+   - Citrix's Linux Workspace downloads (`_dl_url` in the PKGBUILD, which points to
+     Citrix's versioned download page such as `workspace-app-for-linux-2611.html`)
    - the current AUR `icaclient`
 2. **If Citrix is still on our version:** copy `citrix/icaclient/` to /tmp and
    build it there.
@@ -60,7 +60,7 @@ in README.md and are also in `citrix/local-changes.patch` (against AUR commit
    - Run `makepkg -o --nodeps` to download, verify and extract. Then check that
      every file and directory `package()` references still exists in
      `src/linuxx64/linuxx64.cor`, and that the EPA tar
-     (`EPA/linuxvpn-*.tar`) is still laid out the same way.
+     (`EPA/linuxepa.tar`) is still laid out the same way.
    - Re-check the EPA gpgme symbols. Extract the binary to /tmp, then compare
      `readelf --dyn-syms` undefined gpgme symbols against the defined symbols of
      `/usr/lib/libgpgme.so`. Treat `@` and `@@` as equivalent.
@@ -68,7 +68,8 @@ in README.md and are also in `citrix/local-changes.patch` (against AUR commit
      `ldconfig -p`. A library change is how the webkit2gtk 4.0 → 4.1 switch
      showed up.
    - Commit and push the updated recipe to this repo, regenerating `.SRCINFO`
-     with `makepkg --printsrcinfo` and `local-changes.patch`.
+     with `makepkg --printsrcinfo` and `local-changes.patch` (exclude `.SRCINFO`
+     from `local-changes.patch` so `git am -3` doesn't conflict on ephemeral URLs).
 4. **Protect it from AUR helpers.** Run `pacman-conf IgnorePkg`. If `icaclient`
    isn't listed, have the user run:
    `sudo sed -i '/^\[options\]/a IgnorePkg = icaclient' /etc/pacman.conf`
@@ -87,9 +88,9 @@ in README.md and are also in `citrix/local-changes.patch` (against AUR commit
    - `ld.so --list` on `wfica`, `selfservice` and `/opt/Citrix/Browser-EPA/nsgcepa`
      with `LD_LIBRARY_PATH=/opt/Citrix/Browser-EPA/compat`. Nothing should show
      "not found".
-   - Check the handlers with `xdg-mime query default` for:
-     `x-scheme-handler/{receiver,citrixauthwebviewdone,ctxaadsso,citrixapp,nsgcepa}`,
-     `application/x-ica` and `application/vnd.citrix.receiver.configure`.
+   - Check the handlers one per call (note `xdg-mime query default` ignores extra
+     arguments):
+     `for m in x-scheme-handler/{receiver,citrixauthwebviewdone,ctxlinuxamloauth,ctxaadsso,citrixweb,citrixapp,nsgcepa} application/x-ica application/vnd.citrix.receiver.configure; do printf '%s -> %s\n' "$m" "$(xdg-mime query default "$m")"; done`
    - Check the EPA binaries' SHA-256 against `epaHash` and `epalibHash` in
      `/opt/Citrix/Browser-EPA/version.json`.
    - Telemetry is off:
@@ -99,9 +100,10 @@ in README.md and are also in `citrix/local-changes.patch` (against AUR commit
      instead of replacing it. Check the live file.
    - `pacman-conf IgnorePkg` lists `icaclient`.
    - The X11 fix is in place: every `Exec=` in `/usr/share/applications/citrix-*.desktop`
-     starts with `env GDK_BACKEND=x11`, or goes through `wfica.sh`, which sets it.
-     After a launch from the app launcher, `/proc/<pid>/environ` of `selfservice`
-     and `AuthManagerDaemon` shows `GDK_BACKEND=x11`.
+     starts with `env GDK_BACKEND=x11`, or goes through `wfica.sh` (which sets it),
+     and `/usr/share/applications/nsgcepa.desktop` invokes `/usr/bin/nsgcepa` (which
+     sets it). After a launch from the app launcher, `/proc/<pid>/environ` of
+     `selfservice` and `AuthManagerDaemon` shows `GDK_BACKEND=x11`.
 9. Tell the user that the first `.ica` file shows the license agreement, and that
    the reminder about `~/.ICAClient` reappears on every upgrade and can be ignored.
 
@@ -113,7 +115,7 @@ clients are installed. Doing that only needs the user's home folder, so no sudo.
 See "Omarchy: display scaling" in README.md for why it's needed. Then:
 
 - Have the user quit both clients completely. For Citrix, check that
-  `pgrep -f /opt/Citrix/ICAClient/` returns nothing; leftover helpers such as
+  `pgrep -f '^/opt/Citrix/ICAClient/'` returns nothing; leftover helpers such as
   `icasessionmgr` and `AuthManagerDaemon` keep the old values.
 - After a relaunch from the app launcher, `/proc/<pid>/environ` of `wfica` and
   of `/usr/lib/omnissa/horizon/bin/horizon-client` shows `GDK_SCALE=1` and
@@ -123,6 +125,16 @@ See "Omarchy: display scaling" in README.md for why it's needed. Then:
 
 Don't change the scale inside the package. The value depends on the screen.
 Don't set `GDK_SCALE` to a fraction either: GTK reads it as a whole number.
+
+## Optional: Bubblewrap isolation (both clients)
+
+If the user wants to keep Omnissa (`~/.omnissa`, `~/omnissa-<user>`) and Citrix
+(`~/.ICAClient`) out of their real `$HOME`, run `sandbox/vdi-sandbox install`
+(or pass `horizon` or `citrix`). It installs `~/.local/bin/vdi-sandbox` and wraps
+the per-user launchers in `~/.local/share/applications` using `bwrap`, composing
+cleanly with `omarchy/vdi-scaling` in either order. No sudo is needed. After
+installing, quit any running Citrix helpers (`pkill -f '^/opt/Citrix/ICAClient/'`)
+and Horizon before relaunching.
 
 ## After a gpgme update: re-test EPA
 

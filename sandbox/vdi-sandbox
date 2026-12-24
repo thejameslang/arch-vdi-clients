@@ -1,0 +1,509 @@
+#!/bin/bash
+# Run Citrix Workspace or Omnissa Horizon with an isolated home directory via
+# Bubblewrap (bwrap), while keeping the rest of the desktop session working.
+#
+# Each client gets its own persistent home under:
+#   ~/.local/share/vdi-sandbox/<citrix|horizon>
+# Inside the sandbox, $HOME is bound to that directory, so neither client can
+# see your real home folder (SSH keys, browser profiles, documents, etc.).
+# Single files passed on the command line (such as .ica or .cr files in
+# ~/Downloads) are automatically bind-mounted read-only.
+#
+# Usage:
+#   vdi-sandbox run <citrix|horizon> [--] <command> [args...]
+#   vdi-sandbox install [citrix|horizon|all]
+#   vdi-sandbox --remove [citrix|horizon|all]
+#   vdi-sandbox -h|--help
+#
+# Optional extra binds:
+#   ~/.config/vdi-sandbox/<client>.binds   one path per line (# comments ok,
+#                                          leading ~/ expanded, optional :ro)
+#   VDI_SANDBOX_BINDS                      colon-separated paths (optional :ro)
+set -euo pipefail
+
+usage() {
+  sed -n '2,/^set -/p' "$0" | sed '$d; s/^# \{0,1\}//'
+}
+
+validate_client() {
+  case "${1:-}" in
+    citrix|horizon) ;;
+    *)
+      echo "vdi-sandbox: invalid client '${1:-}' (expected 'citrix' or 'horizon')" >&2
+      exit 1
+      ;;
+  esac
+}
+
+validate_target() {
+  case "${1:-all}" in
+    citrix|horizon|all) ;;
+    *)
+      echo "vdi-sandbox: invalid target '${1:-}' (expected 'citrix', 'horizon', or 'all')" >&2
+      exit 1
+      ;;
+  esac
+}
+
+urldecode() {
+  local s="$1" out="" ch
+  while [[ "$s" =~ ^([^%]*)(%([0-9A-Fa-f]{2}))(.*)$ ]]; do
+    out+="${BASH_REMATCH[1]}"
+    printf -v ch '%b' "\\x${BASH_REMATCH[3]}"
+    out+="$ch"
+    s="${BASH_REMATCH[4]}"
+  done
+  printf '%s' "${out}${s}"
+}
+
+# Parse an Exec= line's leading env VAR=VAL... prefix and remaining command.
+# Populates globals: _ENV_VARS (array), _CMD_REST (string).
+parse_exec_line() {
+  local rest="${1#Exec=}"
+  _ENV_VARS=()
+  if [[ "$rest" == env[[:space:]]* ]]; then
+    local after="${rest#env}"
+    while [[ "$after" == [[:space:]]* ]]; do
+      after="${after#?}"
+    done
+    while [[ "$after" =~ ^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)([[:space:]]+(.*))?$ ]]; do
+      _ENV_VARS+=("${BASH_REMATCH[1]}")
+      after="${BASH_REMATCH[3]:-}"
+    done
+    _CMD_REST="$after"
+  else
+    _CMD_REST="$rest"
+  fi
+}
+
+# Inspect an existing per-user .desktop file for active wrappers/scaling.
+# Populates globals: _EXISTING_SCALE_VARS (array), _EXISTING_HL_BIN (string),
+# _HAS_SANDBOX (0 or 1).
+inspect_existing_desktop() {
+  local file="$1" client="$2" name="$3"
+  _EXISTING_SCALE_VARS=()
+  _EXISTING_HL_BIN=""
+  _HAS_SANDBOX=0
+  [ -f "$file" ] || return 0
+
+  local line tok inner
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" == Exec=* ]] || continue
+    parse_exec_line "$line"
+
+    if [ ${#_EXISTING_SCALE_VARS[@]} -eq 0 ]; then
+      for tok in "${_ENV_VARS[@]}"; do
+        case "$tok" in
+          GDK_SCALE=*|GDK_DPI_SCALE=*) _EXISTING_SCALE_VARS+=("$tok") ;;
+        esac
+      done
+    fi
+
+    inner="$_CMD_REST"
+    if [[ "$inner" =~ ^(\"[^\"]*/vdi-sandbox\"|([^[:space:]]*/)?vdi-sandbox)[[:space:]]+run[[:space:]]+${client}[[:space:]]+--[[:space:]]+(.*)$ ]]; then
+      _HAS_SANDBOX=1
+      inner="${BASH_REMATCH[3]}"
+    fi
+
+    if [ "$name" = "horizon.client.desktop" ] && [ -z "$_EXISTING_HL_BIN" ]; then
+      if [[ "$inner" =~ ^(\"[^\"]*/horizon-light\"|([^[:space:]]*/)?horizon-light)([[:space:]]|$) ]]; then
+        _EXISTING_HL_BIN="${BASH_REMATCH[1]}"
+      fi
+    fi
+  done < "$file"
+}
+
+# Transform a fresh upstream .desktop file from $sys, applying preserved
+# scaling / horizon-light and optionally inserting the vdi-sandbox wrapper.
+rewrite_desktop() {
+  local sys="$1" client="$2" name="$3" add_sandbox="$4" wrapper_prefix="$5"
+  local line tok cmd env_out=()
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" != Exec=* ]]; then
+      printf '%s\n' "$line"
+      continue
+    fi
+
+    parse_exec_line "$line"
+    cmd="$_CMD_REST"
+
+    # Preserve horizon-light if active on horizon.client.desktop.
+    if [ "$name" = "horizon.client.desktop" ] && [ -n "$_EXISTING_HL_BIN" ]; then
+      if [[ "$cmd" =~ ^((/usr/bin/)?horizon-client)([[:space:]].*)?$ ]]; then
+        cmd="${_EXISTING_HL_BIN}${BASH_REMATCH[3]:-}"
+      fi
+    fi
+
+    # Insert vdi-sandbox wrapper right after any leading env VAR=VAL... prefix.
+    if [ "$add_sandbox" = "1" ]; then
+      cmd="${wrapper_prefix}${cmd}"
+    fi
+
+    # Rebuild env list: preserved GDK_SCALE/GDK_DPI_SCALE first, then upstream vars.
+    env_out=()
+    if [ ${#_EXISTING_SCALE_VARS[@]} -gt 0 ]; then
+      env_out+=("${_EXISTING_SCALE_VARS[@]}")
+    fi
+    for tok in "${_ENV_VARS[@]}"; do
+      case "$tok" in
+        GDK_SCALE=*|GDK_DPI_SCALE=*)
+          if [ ${#_EXISTING_SCALE_VARS[@]} -eq 0 ]; then
+            env_out+=("$tok")
+          fi
+          ;;
+        *) env_out+=("$tok") ;;
+      esac
+    done
+
+    if [ ${#env_out[@]} -gt 0 ]; then
+      printf 'Exec=env %s %s\n' "${env_out[*]}" "$cmd"
+    else
+      printf 'Exec=%s\n' "$cmd"
+    fi
+  done < "$sys"
+}
+
+cmd_run() {
+  local client="${1:-}"
+  validate_client "$client"
+  shift
+  if [ "${1:-}" = "--" ]; then
+    shift
+  fi
+  if [ $# -eq 0 ]; then
+    echo "vdi-sandbox: missing command after 'run $client'" >&2
+    exit 1
+  fi
+
+  command -v bwrap >/dev/null || {
+    echo "vdi-sandbox: bwrap (bubblewrap) not found in PATH" >&2
+    exit 1
+  }
+
+  local real_home="${HOME:-}"
+  if [ -z "$real_home" ] || [[ "$real_home" != /* ]] || [ "$real_home" = "/" ] || [ ! -d "$real_home" ]; then
+    echo "vdi-sandbox: invalid HOME '${real_home}'" >&2
+    exit 1
+  fi
+  real_home="${real_home%/}"
+  local real_home_canon
+  real_home_canon=$(realpath -- "$real_home")
+
+  local sandbox_base="${XDG_DATA_HOME:-$real_home/.local/share}/vdi-sandbox"
+  local sandbox_home="$sandbox_base/$client"
+  mkdir -p "$sandbox_home"
+  chmod 700 "$sandbox_home"
+  local sandbox_home_canon
+  sandbox_home_canon=$(realpath -- "$sandbox_home")
+
+  # Seed Citrix per-user region config into the sandbox home without clobbering.
+  if [ "$client" = "citrix" ]; then
+    local citrix_cfg="${VDI_SANDBOX_CITRIX_CONFIG:-/opt/Citrix/ICAClient/config}"
+    if [ -d "$citrix_cfg" ]; then
+      mkdir -p "$sandbox_home/.ICAClient/cache"
+      local ini
+      for ini in All_Regions.ini Trusted_Region.ini Unknown_Region.ini canonicalization.ini regions.ini; do
+        if [ -f "$citrix_cfg/$ini" ] && [ ! -e "$sandbox_home/.ICAClient/$ini" ]; then
+          cp -n -- "$citrix_cfg/$ini" "$sandbox_home/.ICAClient/$ini"
+        fi
+      done
+    fi
+  fi
+
+  # Do NOT pass --die-with-parent: Citrix launches background daemons
+  # (AuthManagerDaemon, icasessionmgr, wfica) that must outlive short-lived
+  # URL/file handler invocations.
+  local bwrap_args=(
+    --new-session
+    --ro-bind / /
+    --dev-bind /dev /dev
+    --proc /proc
+    --bind /tmp /tmp
+  )
+
+  if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ]; then
+    bwrap_args+=(--bind "$XDG_RUNTIME_DIR" "$XDG_RUNTIME_DIR")
+  fi
+
+  bwrap_args+=(--bind "$sandbox_home" "$real_home")
+
+  declare -A bound_dests=()
+  add_bind() {
+    local mode="$1" src="$2" dst="$3"
+    if [ -z "${bound_dests[$dst]+x}" ]; then
+      bound_dests["$dst"]=1
+      bwrap_args+=("$mode" "$src" "$dst")
+    fi
+  }
+
+  if [ -n "${XAUTHORITY:-}" ] && [ -f "$XAUTHORITY" ] && [[ "$XAUTHORITY" == "$real_home/"* ]]; then
+    add_bind --ro-bind "$XAUTHORITY" "$XAUTHORITY"
+  fi
+
+  local horizon_light_cfg="${XDG_DATA_HOME:-$real_home/.local/share}/horizon-light-config"
+  if [ -n "${XDG_CONFIG_HOME:-}" ] && [ -d "$XDG_CONFIG_HOME" ]; then
+    local xdg_cfg_clean="${XDG_CONFIG_HOME%/}"
+    if [ "$xdg_cfg_clean" = "${horizon_light_cfg%/}" ] || [[ "$xdg_cfg_clean" == */horizon-light-config ]]; then
+      add_bind --ro-bind "$xdg_cfg_clean" "$xdg_cfg_clean"
+    fi
+  fi
+
+  bwrap_args+=(
+    --ro-bind-try "$real_home/.config/fontconfig" "$real_home/.config/fontconfig"
+    --ro-bind-try "$real_home/.local/share/fonts" "$real_home/.local/share/fonts"
+  )
+
+  add_user_bind() {
+    local entry="$1" mode="${2:---bind}"
+    if [[ "$entry" == *:ro ]]; then
+      mode="--ro-bind"
+      entry="${entry%:ro}"
+    elif [[ "$entry" == *:rw ]]; then
+      mode="--bind"
+      entry="${entry%:rw}"
+    fi
+    if [[ "$entry" == "~/"* ]]; then
+      entry="$real_home/${entry#\~/}"
+    elif [ "$entry" = "~" ]; then
+      entry="$real_home"
+    fi
+    [ -n "$entry" ] || return 0
+    if [ ! -e "$entry" ]; then
+      echo "vdi-sandbox: skipping non-existent bind path: $entry" >&2
+      return 0
+    fi
+    add_bind "$mode" "$entry" "$entry"
+  }
+
+  # Extra user binds from ~/.config/vdi-sandbox/<client>.binds
+  local binds_file="${XDG_CONFIG_HOME:-$real_home/.config}/vdi-sandbox/$client.binds"
+  if [ -f "$binds_file" ]; then
+    local line
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line#"${line%%[![:space:]]*}"}"
+      line="${line%"${line##*[![:space:]]}"}"
+      [ -z "$line" ] && continue
+      [[ "$line" == \#* ]] && continue
+      add_user_bind "$line"
+    done < "$binds_file"
+  fi
+
+  # Extra user binds from colon-separated VDI_SANDBOX_BINDS (supports :ro / :rw)
+  if [ -n "${VDI_SANDBOX_BINDS:-}" ]; then
+    local raw_parts=() part pending=""
+    IFS=':' read -r -a raw_parts <<< "$VDI_SANDBOX_BINDS"
+    for part in "${raw_parts[@]}"; do
+      if [ -z "$part" ]; then
+        continue
+      fi
+      if [ -n "$pending" ] && { [ "$part" = "ro" ] || [ "$part" = "rw" ]; }; then
+        add_user_bind "${pending}:${part}"
+        pending=""
+      else
+        if [ -n "$pending" ]; then
+          add_user_bind "$pending"
+        fi
+        pending="$part"
+      fi
+    done
+    if [ -n "$pending" ]; then
+      add_user_bind "$pending"
+    fi
+  fi
+
+  in_real_home() {
+    local p="$1"
+    [[ "$p" == "$real_home/"* ]] || { [ "$real_home_canon" != "$real_home" ] && [[ "$p" == "$real_home_canon/"* ]]; }
+  }
+
+  in_sandbox_home() {
+    local p="$1"
+    [[ "$p" == "$sandbox_home/"* || "$p" == "$sandbox_home" || "$p" == "$sandbox_home_canon/"* || "$p" == "$sandbox_home_canon" ]]
+  }
+
+  # Auto-bind single file arguments (e.g. .ica/.cr files in ~/Downloads, or
+  # user-local helper scripts like ~/.local/bin/horizon-light) read-only.
+  local arg candidate canon orig_abs
+  for arg in "$@"; do
+    [[ "$arg" == -* ]] && continue
+    candidate="$arg"
+    if [[ "$candidate" == file://localhost/* ]]; then
+      candidate=$(urldecode "/${candidate#file://localhost/}")
+    elif [[ "$candidate" == file:///* ]]; then
+      candidate=$(urldecode "${candidate#file://}")
+    fi
+    [ -f "$candidate" ] || continue
+    canon=$(realpath -- "$candidate")
+    orig_abs=$(realpath -s -- "$candidate")
+    if in_real_home "$canon" && ! in_sandbox_home "$canon"; then
+      add_bind --ro-bind "$canon" "$canon"
+    fi
+    if [ "$orig_abs" != "$canon" ] && in_real_home "$orig_abs" && ! in_sandbox_home "$orig_abs"; then
+      add_bind --ro-bind "$canon" "$orig_abs"
+    fi
+  done
+
+  exec bwrap "${bwrap_args[@]}" -- "$@"
+}
+
+collect_targets() {
+  local target="$1" sys_dir="$2"
+  shopt -s nullglob
+  _TARGET_CLIENTS=()
+  _TARGET_FILES=()
+  local f
+  if [ "$target" = "citrix" ] || [ "$target" = "all" ]; then
+    for f in "$sys_dir"/citrix-*.desktop "$sys_dir"/nsgcepa.desktop; do
+      _TARGET_CLIENTS+=("citrix")
+      _TARGET_FILES+=("$f")
+    done
+  fi
+  if [ "$target" = "horizon" ] || [ "$target" = "all" ]; then
+    for f in "$sys_dir"/horizon.client.desktop; do
+      _TARGET_CLIENTS+=("horizon")
+      _TARGET_FILES+=("$f")
+    done
+  fi
+}
+
+cmd_install() {
+  local target="${1:-all}"
+  validate_target "$target"
+  if [ $# -gt 1 ]; then
+    echo "vdi-sandbox: unexpected extra arguments to install" >&2
+    exit 1
+  fi
+
+  local sys_dir="${VDI_SANDBOX_SYS:-/usr/share/applications}"
+  local apps_dir="${VDI_SANDBOX_APPS:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}"
+  local bin_dir="${VDI_SANDBOX_BIN:-$HOME/.local/bin}"
+  local wrapper="$bin_dir/vdi-sandbox"
+
+  mkdir -p "$bin_dir" "$apps_dir"
+
+  local self_real wrapper_real
+  self_real=$(realpath -- "$0")
+  wrapper_real=$(realpath -m -- "$wrapper")
+  if [ "$self_real" != "$wrapper_real" ]; then
+    install -Dm755 -- "$0" "$wrapper"
+  else
+    chmod 755 -- "$wrapper"
+  fi
+
+  local wrapper_quoted="$wrapper"
+  if [[ "$wrapper" == *[[:space:]]* ]]; then
+    wrapper_quoted="\"$wrapper\""
+  fi
+
+  _TMP_FILE=""
+  trap 'rm -f -- "${_TMP_FILE:-}"' EXIT
+
+  collect_targets "$target" "$sys_dir"
+  local i changed=0 sys client name prefix
+  for i in "${!_TARGET_FILES[@]}"; do
+    sys="${_TARGET_FILES[$i]}"
+    client="${_TARGET_CLIENTS[$i]}"
+    name=$(basename -- "$sys")
+    prefix="$wrapper_quoted run $client -- "
+
+    inspect_existing_desktop "$apps_dir/$name" "$client" "$name"
+    _TMP_FILE=$(mktemp "$apps_dir/.$name.XXXXXX")
+    rewrite_desktop "$sys" "$client" "$name" 1 "$prefix" > "$_TMP_FILE"
+    mv -f -- "$_TMP_FILE" "$apps_dir/$name"
+    _TMP_FILE=""
+    echo "installed $name ($client)"
+    changed=1
+  done
+
+  if [ "$changed" -eq 0 ]; then
+    echo "no matching Citrix or Horizon launchers found in $sys_dir"
+  fi
+
+  command -v update-desktop-database >/dev/null && update-desktop-database "$apps_dir" 2>/dev/null || true
+
+  local sandbox_base="${XDG_DATA_HOME:-$HOME/.local/share}/vdi-sandbox"
+  echo "Wrapper installed at $wrapper"
+  echo "Sandbox homes live under $sandbox_base/"
+  if [ "$target" = "citrix" ] || [ "$target" = "all" ]; then
+    echo "Quit running Citrix helpers (pkill -f '^/opt/Citrix/ICAClient/') so they restart sandboxed."
+  fi
+}
+
+cmd_remove() {
+  local target="${1:-all}"
+  validate_target "$target"
+  if [ $# -gt 1 ]; then
+    echo "vdi-sandbox: unexpected extra arguments to --remove" >&2
+    exit 1
+  fi
+
+  local sys_dir="${VDI_SANDBOX_SYS:-/usr/share/applications}"
+  local apps_dir="${VDI_SANDBOX_APPS:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}"
+
+  _TMP_FILE=""
+  trap 'rm -f -- "${_TMP_FILE:-}"' EXIT
+
+  collect_targets "$target" "$sys_dir"
+  local i changed=0 sys client name
+  for i in "${!_TARGET_FILES[@]}"; do
+    sys="${_TARGET_FILES[$i]}"
+    client="${_TARGET_CLIENTS[$i]}"
+    name=$(basename -- "$sys")
+    [ -e "$apps_dir/$name" ] || continue
+
+    inspect_existing_desktop "$apps_dir/$name" "$client" "$name"
+    [ "$_HAS_SANDBOX" -eq 1 ] || continue
+
+    _TMP_FILE=$(mktemp "$apps_dir/.$name.XXXXXX")
+    rewrite_desktop "$sys" "$client" "$name" 0 "" > "$_TMP_FILE"
+    if cmp -s "$_TMP_FILE" "$sys"; then
+      rm -f -- "$_TMP_FILE" "$apps_dir/$name"
+      _TMP_FILE=""
+      echo "removed   $name"
+    else
+      mv -f -- "$_TMP_FILE" "$apps_dir/$name"
+      _TMP_FILE=""
+      echo "updated   $name"
+    fi
+    changed=1
+  done
+
+  if [ "$changed" -eq 0 ]; then
+    echo "no sandboxed launchers found to remove"
+  fi
+
+  if [ -d "$apps_dir" ]; then
+    command -v update-desktop-database >/dev/null && update-desktop-database "$apps_dir" 2>/dev/null || true
+  fi
+
+  local sandbox_base="${XDG_DATA_HOME:-$HOME/.local/share}/vdi-sandbox"
+  echo "Sandbox data was kept at $sandbox_base (remove manually if no longer needed)."
+}
+
+case "${1:-}" in
+  run)
+    shift
+    cmd_run "$@"
+    ;;
+  install)
+    shift
+    cmd_install "$@"
+    ;;
+  --remove)
+    shift
+    cmd_remove "$@"
+    ;;
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  "")
+    usage >&2
+    exit 1
+    ;;
+  *)
+    echo "vdi-sandbox: unknown command '$1'" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

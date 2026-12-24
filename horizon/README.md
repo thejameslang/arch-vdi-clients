@@ -30,8 +30,8 @@ theme.
 
 [`horizon-light`](horizon-light) launches Horizon with its own copy of
 `~/.config`. Everything in it links to your real config except `gtk-3.0`, which
-gets a plain light Breeze setup. Horizon's own settings (`~/.omnissa`,
-`~/.config/omnissa-<user>`) are unaffected, and the rest of the desktop stays dark.
+gets a plain light Breeze setup. Horizon's own folders (`~/.omnissa`,
+`~/omnissa-<user>`) are unaffected, and the rest of the desktop stays dark.
 The link folder lives in `~/.local/share/horizon-light-config` and is refreshed on
 every launch.
 
@@ -39,6 +39,7 @@ Install it for your user:
 
 ```sh
 install -Dm755 horizon/horizon-light ~/.local/bin/horizon-light
+mkdir -p ~/.local/share/applications
 sed -E "s|^Exec=horizon-client|Exec=$HOME/.local/bin/horizon-light|" \
   /usr/share/applications/horizon.client.desktop \
   > ~/.local/share/applications/horizon.client.desktop
@@ -94,11 +95,16 @@ Besides `~/.omnissa`, the client creates `~/omnissa-<user>` (with `bcr`,
 per-session config files for its redirection features there. This is expected and
 not a leftover from the build.
 
+To keep both folders out of your real `$HOME`, run
+`sandbox/vdi-sandbox install horizon` (see "Bubblewrap isolation" in the
+[main README](../README.md)); Horizon's files then live under
+`~/.local/share/vdi-sandbox/horizon` instead.
+
 ## Other Arch-based distros
 
 The steps above also work unchanged on Omarchy (Hyprland). The dark KDE theme fix
 doesn't apply there. With a fractional monitor scale, run `omarchy/vdi-scaling`;
 see "Omarchy: display scaling" in the [main README](../README.md). On a fresh Omarchy install from offline media, pacman may have
 no `core`/`extra`/`multilib` databases yet (`/var/lib/pacman/sync` holds only
-`offline.db` and `omarchy.db`). Run `sudo pacman -Syu` before installing the
-dependencies.
+`offline.db` and `omarchy.db`). Run `omarchy update` (not `sudo pacman -Syu`,
+which Omarchy's update guard blocks) before installing the dependencies.

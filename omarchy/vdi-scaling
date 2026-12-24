@@ -3,11 +3,12 @@
 # Omarchy (Hyprland).
 #
 # Omarchy runs X11 apps unscaled (xwayland:force_zero_scaling) and sets
-# GDK_SCALE=2 for them. Both clients are X11/GTK apps, and both send the local
-# DPI to the remote desktop at every logon (Citrix DPI matching, Horizon DPI
-# Synchronization). With GDK_SCALE=2 the remote desktop comes up at 200%; with
-# GDK_SCALE=1 at 100%, and a scale set inside Windows is reset at the next logon.
-# GDK_SCALE only accepts whole numbers, so this sets GDK_SCALE=1 plus
+# GDK_SCALE=2 for them (configured via monitor-settings.lua / monitors.lua).
+# Both clients are X11/GTK apps, and both send the local DPI to the remote
+# desktop at every logon (Citrix DPI matching, Horizon DPI Synchronization).
+# With GDK_SCALE=2 the remote desktop comes up at 200%; with GDK_SCALE=1 at
+# 100%, and a scale set inside Windows is reset at the next logon. GDK_SCALE
+# only accepts whole numbers, so this sets GDK_SCALE=1 plus
 # GDK_DPI_SCALE=<monitor scale>: the clients then report e.g. 144 DPI (150%).
 #
 # Writes per-user launcher overrides to ~/.local/share/applications. Package
@@ -18,60 +19,210 @@
 #        vdi-scaling --remove
 set -euo pipefail
 
-SYS=/usr/share/applications
-APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-mkdir -p "$APPS"
+SYS="${VDI_SCALING_SYS:-/usr/share/applications}"
+APPS="${VDI_SCALING_APPS:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}"
 
 remove=false
 case "${1:-}" in
-  --remove) remove=true ;;
-  -h|--help) sed -n '2,/^set -/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+  --remove)
+    if [ $# -gt 1 ]; then
+      echo "unexpected extra arguments after --remove" >&2
+      exit 1
+    fi
+    remove=true
+    ;;
+  -h|--help)
+    sed -n '2,/^set -/p' "$0" | sed '$d; s/^# \{0,1\}//'
+    exit 0
+    ;;
   "")
     command -v hyprctl >/dev/null || { echo "hyprctl not found; pass the scale, e.g. vdi-scaling 1.5" >&2; exit 1; }
-    scale=$(hyprctl monitors | awk '/^\tscale:/ {print $2; exit}') ;;
-  *) scale=$1 ;;
+    if ! monitors=$(hyprctl monitors 2>&1); then
+      echo "hyprctl monitors failed (is Hyprland running?); pass the scale, e.g. vdi-scaling 1.5" >&2
+      exit 1
+    fi
+    scale=$(printf '%s\n' "$monitors" | awk '/^[[:space:]]+scale:/ {print $2; exit}')
+    if [ -z "${scale:-}" ]; then
+      echo "could not read monitor scale from hyprctl; pass the scale, e.g. vdi-scaling 1.5" >&2
+      exit 1
+    fi
+    ;;
+  -*)
+    echo "unknown option: $1" >&2
+    exit 1
+    ;;
+  *)
+    if [ $# -gt 1 ]; then
+      echo "unexpected extra arguments" >&2
+      exit 1
+    fi
+    scale=$1
+    ;;
 esac
+
 if ! $remove; then
   [[ ${scale:-} =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "invalid scale: '${scale:-}'" >&2; exit 1; }
-  scale=$(printf '%s' "$scale" | sed -E 's/(\.[0-9]*[1-9])0+$/\1/; s/\.0+$//')
+  awk -v s="$scale" 'BEGIN { exit !(s + 0 > 0) }' || { echo "invalid scale (must be > 0): '$scale'" >&2; exit 1; }
+  scale=$(printf '%s' "$scale" | sed -E 's/^0+([0-9])/\1/; s/(\.[0-9]*[1-9])0+$/\1/; s/\.0+$//')
 fi
 
-# Strip any previous GDK_SCALE/GDK_DPI_SCALE from Exec= lines, then (unless
-# removing) add ours: after a leading "env ", or as a new "env" prefix.
-fix() {
-  sed -E -e '/^Exec=/{ s/ GDK_SCALE=[^ ]*//g; s/ GDK_DPI_SCALE=[^ ]*//g; s/^Exec=env (\/|\$|horizon-client)/Exec=\1/ }' "$1" |
-  if $remove; then cat; else
-    sed -E -e "/^Exec=/{ s/^Exec=env /Exec=env GDK_SCALE=1 GDK_DPI_SCALE=$scale /; t; s/^Exec=/Exec=env GDK_SCALE=1 GDK_DPI_SCALE=$scale / }"
+# Parse an Exec= line into leading env VAR=VAL... tokens and command remainder.
+# Populates globals: _ENV_VARS (array), _CMD_REST (string).
+parse_exec_line() {
+  local rest="${1#Exec=}"
+  _ENV_VARS=()
+  if [[ "$rest" == env[[:space:]]* ]]; then
+    local after="${rest#env}"
+    while [[ "$after" == [[:space:]]* ]]; do
+      after="${after#?}"
+    done
+    while [[ "$after" =~ ^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)([[:space:]]+(.*))?$ ]]; do
+      _ENV_VARS+=("${BASH_REMATCH[1]}")
+      after="${BASH_REMATCH[3]:-}"
+    done
+    _CMD_REST="$after"
+  else
+    _CMD_REST="$rest"
   fi
 }
 
+# Detect active user wrappers (vdi-sandbox and/or horizon-light) from an
+# existing per-user .desktop file so we can always rebuild fresh from $sys.
+# Populates globals: _SANDBOX_PREFIX (string), _HL_BIN (string), _HAS_SCALING (0/1).
+detect_existing_wrappers() {
+  local file="$1" name="$2"
+  _SANDBOX_PREFIX=""
+  _HL_BIN=""
+  _HAS_SCALING=0
+  [ -f "$file" ] || return 0
+
+  local line tok inner
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" == Exec=* ]] || continue
+    parse_exec_line "$line"
+
+    for tok in "${_ENV_VARS[@]}"; do
+      case "$tok" in
+        GDK_SCALE=*|GDK_DPI_SCALE=*) _HAS_SCALING=1 ;;
+      esac
+    done
+
+    inner="$_CMD_REST"
+    if [[ "$inner" =~ ^((\"[^\"]*/vdi-sandbox\"|([^[:space:]]*/)?vdi-sandbox)[[:space:]]+run[[:space:]]+(citrix|horizon)[[:space:]]+--[[:space:]]+)(.*)$ ]]; then
+      if [ -z "$_SANDBOX_PREFIX" ]; then
+        _SANDBOX_PREFIX="${BASH_REMATCH[1]}"
+      fi
+      inner="${BASH_REMATCH[5]}"
+    fi
+
+    if [ "$name" = "horizon.client.desktop" ] && [ -z "$_HL_BIN" ]; then
+      if [[ "$inner" =~ ^(\"[^\"]*/horizon-light\"|([^[:space:]]*/)?horizon-light)([[:space:]]|$) ]]; then
+        _HL_BIN="${BASH_REMATCH[1]}"
+      fi
+    fi
+  done < "$file"
+}
+
+# Rewrite Exec= lines: strip any previous GDK_SCALE/GDK_DPI_SCALE, strip "env "
+# when no VAR=VAL tokens remain, preserve detected wrappers when rebuilding from
+# $sys, and (unless removing) add GDK_SCALE=1 GDK_DPI_SCALE=$scale.
+rewrite_desktop() {
+  local src="$1" name="$2" apply_wrappers="$3"
+  local line tok cmd env_out=()
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" != Exec=* ]]; then
+      printf '%s\n' "$line"
+      continue
+    fi
+
+    parse_exec_line "$line"
+    cmd="$_CMD_REST"
+
+    if [ "$apply_wrappers" = "1" ]; then
+      if [ "$name" = "horizon.client.desktop" ] && [ -n "$_HL_BIN" ]; then
+        if [[ "$cmd" =~ ^((/usr/bin/)?horizon-client)([[:space:]].*)?$ ]]; then
+          cmd="${_HL_BIN}${BASH_REMATCH[3]:-}"
+        fi
+      fi
+      if [ -n "$_SANDBOX_PREFIX" ]; then
+        cmd="${_SANDBOX_PREFIX}${cmd}"
+      fi
+    fi
+
+    env_out=()
+    if ! $remove; then
+      env_out+=("GDK_SCALE=1" "GDK_DPI_SCALE=$scale")
+    fi
+    for tok in "${_ENV_VARS[@]}"; do
+      case "$tok" in
+        GDK_SCALE=*|GDK_DPI_SCALE=*) ;;
+        *) env_out+=("$tok") ;;
+      esac
+    done
+
+    if [ ${#env_out[@]} -gt 0 ]; then
+      printf 'Exec=env %s %s\n' "${env_out[*]}" "$cmd"
+    else
+      printf 'Exec=%s\n' "$cmd"
+    fi
+  done < "$src"
+}
+
+if ! $remove; then
+  mkdir -p "$APPS"
+fi
+
+tmp=""
+trap 'rm -f -- "${tmp:-}"' EXIT
+
 shopt -s nullglob
 changed=0
-# Package launchers: start from an existing per-user copy if there is one (for
-# example horizon-light's), otherwise from the package's file.
-for sys in "$SYS"/citrix-*.desktop "$SYS"/horizon.client.desktop; do
-  name=$(basename "$sys")
-  src="$APPS/$name"; [ -e "$src" ] || src=$sys
-  $remove && [ "$src" = "$sys" ] && continue
-  fix "$src" > "$APPS/.$name.tmp"
-  if $remove && cmp -s "$APPS/.$name.tmp" "$sys"; then
-    rm -f "$APPS/.$name.tmp" "$APPS/$name"; echo "removed  $name"
+# Package launchers: always start fresh from $sys so upstream updates are
+# picked up, while preserving any active vdi-sandbox or horizon-light wrapper.
+for sys in "$SYS"/citrix-*.desktop "$SYS"/nsgcepa.desktop "$SYS"/horizon.client.desktop; do
+  name=$(basename -- "$sys")
+  detect_existing_wrappers "$APPS/$name" "$name"
+  if $remove; then
+    [ -e "$APPS/$name" ] || continue
+    [ "$_HAS_SCALING" -eq 1 ] || continue
+  fi
+  tmp=$(mktemp "$APPS/.$name.XXXXXX")
+  rewrite_desktop "$sys" "$name" 1 > "$tmp"
+  if $remove && cmp -s "$tmp" "$sys"; then
+    rm -f -- "$tmp" "$APPS/$name"
+    tmp=""
+    echo "removed  $name"
   else
-    mv "$APPS/.$name.tmp" "$APPS/$name"; echo "updated  $name"
+    mv -f -- "$tmp" "$APPS/$name"
+    tmp=""
+    echo "updated  $name"
   fi
   changed=1
 done
+
 # Launchers Citrix generates for subscribed desktops/apps live only in $APPS.
 for f in "$APPS"/Citrix_*.desktop; do
-  fix "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-  echo "updated  $(basename "$f")"; changed=1
+  name=$(basename -- "$f")
+  if $remove; then
+    detect_existing_wrappers "$f" "$name"
+    [ "$_HAS_SCALING" -eq 1 ] || continue
+  fi
+  tmp=$(mktemp "$APPS/.$name.XXXXXX")
+  rewrite_desktop "$f" "$name" 0 > "$tmp"
+  mv -f -- "$tmp" "$f"
+  tmp=""
+  echo "updated  $name"
+  changed=1
 done
-[ $changed = 1 ] || echo "no Citrix or Horizon launchers found"
-command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
+
+[ "$changed" -eq 1 ] || echo "no Citrix or Horizon launchers found"
+if [ -d "$APPS" ]; then
+  command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
+fi
 
 if $remove; then
   echo "Scaling overrides removed."
 else
   echo "Set GDK_SCALE=1 GDK_DPI_SCALE=$scale. Quit Citrix and Horizon completely"
-  echo "(pkill -f /opt/Citrix/ICAClient/) so they restart with it."
+  echo "(pkill -f '^/opt/Citrix/ICAClient/') so they restart with it."
 fi

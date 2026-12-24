@@ -1,8 +1,8 @@
 pkgbase = icaclient
 	pkgdesc = Citrix Workspace App (a.k.a. ICAClient, Citrix Receiver)
-	pkgver = 26.08.0.225
-	pkgrel = 5
-	url = https://www.citrix.com/downloads/workspace-app/linux/workspace-app-for-linux-latest.html
+	pkgver = 26.11.0.103
+	pkgrel = 1
+	url = https://docs.citrix.com/us/en/citrix-workspace-app-for-linux/citrix-workspace-app-for-linux.html
 	install = citrix-client.install
 	arch = x86_64
 	arch = aarch64
@@ -20,6 +20,7 @@ pkgbase = icaclient
 	depends = openssl
 	depends = speex
 	depends = webkit2gtk-4.1
+	depends = openssl-3
 	conflicts = bin32-citrix-client
 	conflicts = citrix-client
 	options = !strip
@@ -36,20 +37,20 @@ pkgbase = icaclient
 	source = ctxusbd.service
 	sha256sums = d87c996611b342aae3a9a7b593bd2101528a55dfbcaf25824839128a5b904ee2
 	sha256sums = 1328eaff51642cb427f26fafcd7877739887f5a5294fa9e22431b96d53690230
-	sha256sums = 1dc6d6592fa08c44fb6a4efa0dc238e9e78352bb799ef2e1a92358b390868064
+	sha256sums = db30745082d3578c95084311680ff727f2631fc856fdfa3a880d3c9af9b0810d
 	sha256sums = 3318fa499bdc3ede3e385577cc7de5b571e8fab563b0f738767f5d7791455288
-	sha256sums = f7b8e9d0d793a2dfcba834f6612b4a6c17f33a4b605332cc5bbdebe4dc148483
-	sha256sums = b7e10496712215bdec748d606e4273ffcc95c8ba7e4a2cf04c9d847fa18f47ac
-	sha256sums = ac14afcd7eef72972c81a8c209ede99cf727e7dd55f30e9a80ddf05d71207dba
-	sha256sums = daadbc8c4aac64900d3ce9e40f15f97abada30420d26be3bafdb0f11d02f595e
-	source_x86_64 = icaclient-x64-26.08.0.225.tar.gz::https://downloads.citrix.com/27152/linuxx64-26.08.0.225.tar.gz?__gda__=exp=1794974385~acl=/*~hmac=c6ed7e1f16ce8f8d92b8c53d0fe696bb4378a3ad95307dfdb99da991bb6fb533
+	sha256sums = ad4f62d5f5cdb37fa0561b98166a2703cba36c99e2cde1f5d4280b411c246e11
+	sha256sums = 996dfbe073629f8266e709fbb68ffe10f93126eda0cbe381400c36306bb0d8c9
+	sha256sums = abd9c3fda641c414363431074106f74b484ec3c8e3cd584e147acc33a1bb918d
+	sha256sums = e2cecb50b0acb34aab3288ec6c3938e2a1b053ebafdb7ecdb6f0ec60bd0f1c90
+	source_x86_64 = icaclient-x64-26.11.0.103.tar.gz::https://downloads.citrix.com/27664/linuxx64-26.11.0.103.tar.gz?__gda__=exp=1798094338~acl=/*~hmac=370d98fa0d44207cfdaa6f47ba1ebba66cea499692094797f4e7a0a14d132125
 	depends_x86_64 = gpgme
 	depends_x86_64 = gtk3
 	depends_x86_64 = libnotify
 	depends_x86_64 = libproxy
 	depends_x86_64 = pugixml
-	sha256sums_x86_64 = 4231d4c2550656f89ca05b53d70543391dbf7a0c18bc44b4f85184758c5cbaa0
-	source_aarch64 = icaclient-arm64-26.08.0.225.tar.gz::https://downloads.citrix.com/27152/linuxarm64-26.08.0.225.tar.gz?__gda__=exp=1794974385~acl=/*~hmac=c6ed7e1f16ce8f8d92b8c53d0fe696bb4378a3ad95307dfdb99da991bb6fb533
-	sha256sums_aarch64 = bbcf1e8c76b655c4f9d46ec72b62de1c7fc4f8d7222f40fb57928092afb1c7c3
+	sha256sums_x86_64 = e3d853ab082491b092f8291b77261fc0f75f1e792285de42f03be2f4ab8c933e
+	source_aarch64 = icaclient-arm64-26.11.0.103.tar.gz::https://downloads.citrix.com/27664/linuxarm64-26.11.0.103.tar.gz?__gda__=exp=1798094338~acl=/*~hmac=370d98fa0d44207cfdaa6f47ba1ebba66cea499692094797f4e7a0a14d132125
+	sha256sums_aarch64 = 14e6d8f6b5fe9c10951026b49856810d8407bda955035396033d069362b621ae
 
 pkgname = icaclient

@@ -7,11 +7,12 @@
 # Contributor: Giorgio Azzinnaro <giorgio@azzinna.ro>
 
 pkgname=icaclient
-pkgver=26.08.0.225
-pkgrel=5
+pkgver=26.11.0.103
+pkgrel=1
 pkgdesc="Citrix Workspace App (a.k.a. ICAClient, Citrix Receiver)"
 arch=(x86_64 aarch64)
-url='https://www.citrix.com/downloads/workspace-app/linux/workspace-app-for-linux-latest.html'
+url='https://docs.citrix.com/us/en/citrix-workspace-app-for-linux/citrix-workspace-app-for-linux.html'
+_dl_url='https://www.citrix.com/downloads/workspace-app/linux/workspace-app-for-linux-2611.html'
 license=(LicenseRef-Citrix)
 depends=(alsa-lib curl gst-plugins-base-libs libc++ libc++abi
          libsecret libvorbis libxaw libxml2-legacy libxp
@@ -20,15 +21,17 @@ depends=(alsa-lib curl gst-plugins-base-libs libc++ libc++abi
 depends_x86_64=(gpgme gtk3 libnotify libproxy pugixml)
 # local change: 26.08's selfservice links libwebkit2gtk-4.1 (in extra), not 4.0
 depends+=(webkit2gtk-4.1)
+# local addition: Arch/Omarchy moved openssl to 4.x; Citrix binaries link libssl.so.3
+depends+=(openssl-3)
 conflicts=('bin32-citrix-client' 'citrix-client')
 options=(!strip)
 backup=('opt/Citrix/ICAClient/config/appsrv.ini'
 	'opt/Citrix/ICAClient/config/wfclient.ini'
 	'opt/Citrix/ICAClient/config/module.ini')
-_dl_urls_="$(curl -sL "$url" | grep -F ".tar.gz?__gda__")"
+_dl_urls_="$(curl -fsSL --proto =https "$_dl_url" 2>/dev/null | grep -F ".tar.gz?__gda__")"
 _dl_urls="$(echo "$_dl_urls_" | grep -F "$pkgver.tar.gz?__gda__")"
-_source64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//.*/linuxx64-[^"]*)".*$|\1|p')"
-_sourceaarch64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//.*/linuxarm64-[^"]*)".*$|\1|p')"
+_source64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//downloads\.citrix\.com/[^"]*/linuxx64-[^"]*)".*$|\1|p')"
+_sourceaarch64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//downloads\.citrix\.com/[^"]*/linuxarm64-[^"]*)".*$|\1|p')"
 source=('citrix-configmgr.desktop'
         'citrix-conncenter.desktop'
         'citrix-wfica.desktop'
@@ -41,14 +44,14 @@ source_x86_64=("$pkgname-x64-$pkgver.tar.gz::$_source64")
 source_aarch64=("$pkgname-arm64-$pkgver.tar.gz::$_sourceaarch64")
 sha256sums=('d87c996611b342aae3a9a7b593bd2101528a55dfbcaf25824839128a5b904ee2'
             '1328eaff51642cb427f26fafcd7877739887f5a5294fa9e22431b96d53690230'
-            '1dc6d6592fa08c44fb6a4efa0dc238e9e78352bb799ef2e1a92358b390868064'
+            'db30745082d3578c95084311680ff727f2631fc856fdfa3a880d3c9af9b0810d'
             '3318fa499bdc3ede3e385577cc7de5b571e8fab563b0f738767f5d7791455288'
-            'f7b8e9d0d793a2dfcba834f6612b4a6c17f33a4b605332cc5bbdebe4dc148483'
-            'b7e10496712215bdec748d606e4273ffcc95c8ba7e4a2cf04c9d847fa18f47ac'
-            'ac14afcd7eef72972c81a8c209ede99cf727e7dd55f30e9a80ddf05d71207dba'
-            'daadbc8c4aac64900d3ce9e40f15f97abada30420d26be3bafdb0f11d02f595e')
-sha256sums_x86_64=('4231d4c2550656f89ca05b53d70543391dbf7a0c18bc44b4f85184758c5cbaa0')
-sha256sums_aarch64=('bbcf1e8c76b655c4f9d46ec72b62de1c7fc4f8d7222f40fb57928092afb1c7c3')
+            'ad4f62d5f5cdb37fa0561b98166a2703cba36c99e2cde1f5d4280b411c246e11'
+            '996dfbe073629f8266e709fbb68ffe10f93126eda0cbe381400c36306bb0d8c9'
+            'abd9c3fda641c414363431074106f74b484ec3c8e3cd584e147acc33a1bb918d'
+            'e2cecb50b0acb34aab3288ec6c3938e2a1b053ebafdb7ecdb6f0ec60bd0f1c90')
+sha256sums_x86_64=('e3d853ab082491b092f8291b77261fc0f75f1e792285de42f03be2f4ab8c933e')
+sha256sums_aarch64=('14e6d8f6b5fe9c10951026b49856810d8407bda955035396033d069362b621ae')
 install=citrix-client.install
 
 # Local addition. Mirrors what Citrix's hinst/nsepa .deb do, minus the parts that
@@ -63,12 +66,12 @@ _package_epa() {
 
     rm -rf "$epatmp"
     mkdir -p "$epatmp"
-    tar -xf "$ICADIR"/EPA/linuxvpn-*.tar -C "$epatmp" nsepa.tar.gz
+    tar -xf "$ICADIR"/EPA/linuxepa.tar -C "$epatmp" nsepa.tar.gz
     tar -xzf "$epatmp/nsepa.tar.gz" -C "$epatmp"
 
     install -d "$dst"
-    install -m755 "$src/nsgcepa" "$dst/"
-    install -m644 -t "$dst" "$src"/*.so "$src"/LinuxClientLibrary.so.sig \
+    install -m755 -t "$dst" "$src/nsgcepa" "$src"/*.so
+    install -m644 -t "$dst" "$src"/LinuxClientLibrary.so.sig \
             "$src"/version.json "$src"/minversion.txt "$src"/releaseversion.txt \
             "$src"/nsgcepa.desktop
     install -m444 "$src/pubkey.asc" "$dst/"
@@ -90,14 +93,17 @@ EOF
     chmod 755 "${pkgdir}/usr/bin/nsgcepa"
 
     # URL handler for nsgcepa:// links opened by the NetScaler Gateway login page
-    sed -e 's|^Exec=.*|Exec=/usr/bin/nsgcepa %u|' \
-        -e 's|^Name=.*|Name=Citrix Endpoint Analysis|' \
-        -e 's|^Terminal=False|Terminal=false|' \
-        -e 's|^Categories=.*|Categories=Network;|' \
-        -e '/^Icon=$/d' \
-        -e '/^Version=/d' \
-        -e '$a NoDisplay=true' \
-        "$src/nsgcepa.desktop" > "$epatmp/nsgcepa.desktop"
+    {
+        sed -e 's|^Exec=.*|Exec=/usr/bin/nsgcepa %u|' \
+            -e 's|^Name=.*|Name=Citrix Endpoint Analysis|' \
+            -e 's|^Terminal=False|Terminal=false|' \
+            -e 's|^Categories=.*|Categories=Network;|' \
+            -e '/^Icon=$/d' \
+            -e '/^Version=/d' \
+            -e '/^NoDisplay=/d' \
+            "$src/nsgcepa.desktop"
+        printf 'NoDisplay=true\n'
+    } > "$epatmp/nsgcepa.desktop"
     install -Dm644 "$epatmp/nsgcepa.desktop" "${pkgdir}/usr/share/applications/nsgcepa.desktop"
 }
 
@@ -188,21 +194,18 @@ package() {
     # create /config/.server to enable user customization using ~/.ICACLient/ overrides. Thanks Tomek
     touch "${pkgdir}$ICAROOT/config/.server"
 
-    # Install wrapper script
-    install -m755 "${srcdir}/wfica.sh" "${pkgdir}$ICAROOT/wfica.sh"
-
-    ln -s gst_play1.0 "${pkgdir}/$ICAROOT/util/gst_play"
-    ln -s gst_read1.0 "${pkgdir}/$ICAROOT/util/gst_read"
+    ln -s gst_play1.0 "${pkgdir}$ICAROOT/util/gst_play"
+    ln -s gst_read1.0 "${pkgdir}$ICAROOT/util/gst_read"
 
     # Dirty Hack
     # wfica expects {module,wfclient,apssrv}.ini in $ICAROOT/config
     # sadly these configs differ slightly by locale
     lang=${LANG%%_*}
     lang=${lang:-'en'}
-    [[ -d "${pkgdir}/$ICAROOT/nls/$lang" ]] || lang='en'
-    cp "${pkgdir}$ICAROOT/nls/$lang/module.ini" "${pkgdir}/$ICAROOT/config/"
-    cp "${pkgdir}$ICAROOT/nls/$lang/appsrv.template" "${pkgdir}/$ICAROOT/config/appsrv.ini"
-    cp "${pkgdir}$ICAROOT/nls/$lang/wfclient.template" "${pkgdir}/$ICAROOT/config/wfclient.ini"
+    [[ -d "${pkgdir}$ICAROOT/nls/$lang" ]] || lang='en'
+    cp "${pkgdir}$ICAROOT/nls/$lang/module.ini" "${pkgdir}$ICAROOT/config/"
+    cp "${pkgdir}$ICAROOT/nls/$lang/appsrv.template" "${pkgdir}$ICAROOT/config/appsrv.ini"
+    cp "${pkgdir}$ICAROOT/nls/$lang/wfclient.template" "${pkgdir}$ICAROOT/config/wfclient.ini"
 
     sed -i \
         -e 's/Ceip=Enable/Ceip=Disable/' \
@@ -217,7 +220,7 @@ package() {
     install -Dm755 -t "${pkgdir}$ICAROOT" wfica.sh wfica_assoc.sh
 
     chmod +x "${pkgdir}$ICAROOT"/util/{ctx_app_bind,ctxcwalogd,icalicense.sh,setlog}
-    if [ $CARCH != 'aarch64' ]
+    if [ "$CARCH" != 'aarch64' ]
     then
         chmod +x "${pkgdir}$ICAROOT"/util/HdxRtcEngine
     fi

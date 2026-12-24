@@ -1,7 +1,7 @@
-From 2f67e5c7cb20a3cdc918f67263ab22c6ceebb002 Mon Sep 17 00:00:00 2001
+From 98c945e8905b25b541d94b93e0b447ca0170a7be Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 08:44:58 -0600
-Subject: [PATCH 1/5] local: bump to 26.08.0.225 (Citrix-published sha256), add
+Subject: [PATCH 1/7] local: bump to 26.08.0.225 (Citrix-published sha256), add
  NetScaler EPA
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -106,13 +106,13 @@ index b23f461..3d10225 100644
      install -Dm755 -t "${pkgdir}/usr/lib/systemd/system" "ctxcwalogd.service"
      install -Dm755 -t "${pkgdir}/usr/lib/systemd/system" "ctxusbd.service"
 -- 
-2.56.0
+2.56.1
 
 
-From a71823d91edc2fdba2cd6b0729d3ea7882e1b4c7 Mon Sep 17 00:00:00 2001
+From 623ee0c1eb93e64561ba3dd89f2a3c4cb7f61b8d Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 18:52:31 -0600
-Subject: [PATCH 2/5] local: register Citrix URL/file handlers, depend on
+Subject: [PATCH 2/7] local: register Citrix URL/file handlers, depend on
  webkit2gtk-4.1
 
 Adds the handlers Citrix's hinst installs (receiver://, citrixauthwebviewdone://,
@@ -205,13 +205,13 @@ index 3d10225..2d77732 100644
      install -Dm755 -t "${pkgdir}$ICAROOT" wfica.sh wfica_assoc.sh
  
 -- 
-2.56.0
+2.56.1
 
 
-From f707d6aa5c56da703a2dfd1c30d57b409fa8f879 Mon Sep 17 00:00:00 2001
+From 90ea373333fb125f7e6f34612d55fc64b86bd779 Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 20:16:40 -0600
-Subject: [PATCH 3/5] local: systemd units mode 644, RuntimeDirectory= instead
+Subject: [PATCH 3/7] local: systemd units mode 644, RuntimeDirectory= instead
  of /var/run mkdir/rm
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -304,13 +304,13 @@ index 49d8e76..b043729 100644
  [Install]
  WantedBy=multi-user.target
 -- 
-2.56.0
+2.56.1
 
 
-From 262e73609c380a902700b5507c04c6e208966b35 Mon Sep 17 00:00:00 2001
+From 07aabf5dec944d81668eba4049e6cb8f48e13121 Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 20:34:03 -0600
-Subject: [PATCH 4/5] local: order ctxusbd after ctxcwalogd (After= to match
+Subject: [PATCH 4/7] local: order ctxusbd after ctxcwalogd (After= to match
  Requires=)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -354,13 +354,13 @@ index b043729..72f6750 100644
  
  [Service]
 -- 
-2.56.0
+2.56.1
 
 
-From 692724c473a436f78313a3447268ca5cce3af717 Mon Sep 17 00:00:00 2001
+From 6197cec1bb90d735c3a159fcc5bbbf80f8c6ef77 Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 21:00:47 -0600
-Subject: [PATCH 5/5] local: run Citrix with GDK_BACKEND=x11
+Subject: [PATCH 5/7] local: run Citrix with GDK_BACKEND=x11
 
 Citrix's auth helpers call X11 directly (gdk_x11_*, XSendEvent). With GTK
 on Wayland (Omarchy sets GDK_BACKEND=wayland,x11,*), PrimaryAuthManager
@@ -369,73 +369,14 @@ in every launcher, URL/file handler and wrapper; child processes inherit it.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .SRCINFO                  | 34 +++++++++++++++++++---------------
  PKGBUILD                  | 21 ++++++++++++++-------
  citrix-configmgr.desktop  |  2 +-
  citrix-conncenter.desktop |  2 +-
  citrix-workspace.desktop  |  2 +-
  wfica.sh                  |  2 ++
  wfica_assoc.sh            |  2 ++
- 7 files changed, 40 insertions(+), 25 deletions(-)
+ 6 files changed, 21 insertions(+), 10 deletions(-)
 
-diff --git a/.SRCINFO b/.SRCINFO
-index 9edc41b..04f1a12 100644
---- a/.SRCINFO
-+++ b/.SRCINFO
-@@ -1,7 +1,7 @@
- pkgbase = icaclient
- 	pkgdesc = Citrix Workspace App (a.k.a. ICAClient, Citrix Receiver)
--	pkgver = 26.04.10.1
--	pkgrel = 1
-+	pkgver = 26.08.0.225
-+	pkgrel = 5
- 	url = https://www.citrix.com/downloads/workspace-app/linux/workspace-app-for-linux-latest.html
- 	install = citrix-client.install
- 	arch = x86_64
-@@ -19,8 +19,7 @@ pkgbase = icaclient
- 	depends = libxp
- 	depends = openssl
- 	depends = speex
--	optdepends = webkit2gtk: provides libwebkit2gtk-4.0 ABI; required for selfservice and the wfica connection dialog
--	optdepends = libsoup: provides libsoup-2.4 ABI; required for selfservice and the wfica connection dialog
-+	depends = webkit2gtk-4.1
- 	conflicts = bin32-citrix-client
- 	conflicts = citrix-client
- 	options = !strip
-@@ -35,17 +34,22 @@ pkgbase = icaclient
- 	source = wfica_assoc.sh
- 	source = ctxcwalogd.service
- 	source = ctxusbd.service
--	sha256sums = 643427b6e04fc47cd7d514af2c2349948d3b45f536c434ba8682dcb1d4314736
--	sha256sums = 446bfe50e5e1cb027415b264a090cede1468dfbdc8b55e5ce14e9289b6134119
-+	sha256sums = d87c996611b342aae3a9a7b593bd2101528a55dfbcaf25824839128a5b904ee2
-+	sha256sums = 1328eaff51642cb427f26fafcd7877739887f5a5294fa9e22431b96d53690230
- 	sha256sums = 1dc6d6592fa08c44fb6a4efa0dc238e9e78352bb799ef2e1a92358b390868064
--	sha256sums = cdfb3a2ef3bf6b0dd9d17c7a279735db23bc54420f34bfd43606830557a922fe
--	sha256sums = fe0b92bb9bfa32010fe304da5427d9ca106e968bad0e62a5a569e3323a57443f
--	sha256sums = a3bd74aaf19123cc550cde71b5870d7dacf9883b7e7a85c90e03b508426c16c4
--	sha256sums = 0e3a6c7cf7fa9eee7dcde7356e90ffa1cb312bffc0813a0bf123d2f918dc369d
--	sha256sums = 739da3fca95d07fc3076522acc6b6c1b12b988047bd2fb3c87e37231e49f2e1f
--	source_x86_64 = icaclient-x64-26.04.10.1.tar.gz::https://downloads.citrix.com/26543/linuxx64-gcc-8-26.04.10.1.tar.gz
--	sha256sums_x86_64 = 8c0a22cad4a4cda802cb5d3bb09b89779d20f68ba5e454b86485354c557356b5
--	source_aarch64 = icaclient-arm64-26.04.10.1.tar.gz::https://downloads.citrix.com/26543/linuxarm64-26.04.10.1.tar.gz
--	sha256sums_aarch64 = 4e65c1d449a2a9f21905135cc02418fbe434bc23705cad26dbe81ef4b3b9bd54
-+	sha256sums = 3318fa499bdc3ede3e385577cc7de5b571e8fab563b0f738767f5d7791455288
-+	sha256sums = f7b8e9d0d793a2dfcba834f6612b4a6c17f33a4b605332cc5bbdebe4dc148483
-+	sha256sums = b7e10496712215bdec748d606e4273ffcc95c8ba7e4a2cf04c9d847fa18f47ac
-+	sha256sums = ac14afcd7eef72972c81a8c209ede99cf727e7dd55f30e9a80ddf05d71207dba
-+	sha256sums = daadbc8c4aac64900d3ce9e40f15f97abada30420d26be3bafdb0f11d02f595e
-+	source_x86_64 = icaclient-x64-26.08.0.225.tar.gz::https://downloads.citrix.com/27152/linuxx64-26.08.0.225.tar.gz?__gda__=exp=1794974385~acl=/*~hmac=c6ed7e1f16ce8f8d92b8c53d0fe696bb4378a3ad95307dfdb99da991bb6fb533
-+	depends_x86_64 = gpgme
-+	depends_x86_64 = gtk3
-+	depends_x86_64 = libnotify
-+	depends_x86_64 = libproxy
-+	depends_x86_64 = pugixml
-+	sha256sums_x86_64 = 4231d4c2550656f89ca05b53d70543391dbf7a0c18bc44b4f85184758c5cbaa0
-+	source_aarch64 = icaclient-arm64-26.08.0.225.tar.gz::https://downloads.citrix.com/27152/linuxarm64-26.08.0.225.tar.gz?__gda__=exp=1794974385~acl=/*~hmac=c6ed7e1f16ce8f8d92b8c53d0fe696bb4378a3ad95307dfdb99da991bb6fb533
-+	sha256sums_aarch64 = bbcf1e8c76b655c4f9d46ec72b62de1c7fc4f8d7222f40fb57928092afb1c7c3
- 
- pkgname = icaclient
 diff --git a/PKGBUILD b/PKGBUILD
 index 2e8eb48..36b9ed2 100644
 --- a/PKGBUILD
@@ -548,5 +489,314 @@ index bea0685..dafe7dc 100755
 +export GDK_BACKEND=x11
  exec ${ICAROOT}/wfica -associate -fileparam "$1"
 -- 
-2.56.0
+2.56.1
+
+
+From 88ee0c780eda2af710b691252f9fc2ecaf29fe61 Mon Sep 17 00:00:00 2001
+From: thejameslang <7258460+thejameslang@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 22:37:14 -0600
+Subject: [PATCH 6/7] local: fix openssl-3 dep, curl scrape, EPA perms, systemd
+ units, wrappers (pkgrel 6)
+
+- PKGBUILD (pkgrel 6): depend on openssl-3 (Citrix binaries link libssl.so.3
+  after Arch/Omarchy moved openssl to 4.x); harden parse-time curl scraping
+  (--proto =https, -fsSL) and anchor sed regex to //downloads.citrix.com/;
+  install EPA *.so with 0755 and make nsgcepa.desktop NoDisplay=true edit
+  idempotent; remove duplicate wfica.sh install, clean up double slashes,
+  quote $CARCH; refresh local sha256sums.
+- ctxusbd.service / ctxcwalogd.service: fix After=systemd-udevd.service and
+  set RuntimeDirectoryMode=0755 so unprivileged Citrix processes can traverse
+  /run/{ctxusbd,ctxcwalogd}.
+- citrix-wfica.desktop: pass %f to wfica.sh so .ica files actually open.
+- wfica.sh / wfica_assoc.sh: quote "${ICAROOT}" and guard empty arguments so
+  0-arg launches run wfica without empty -file / -fileparam values.
+- citrix-client.install: drop unused tmpdir variable and use cp -n in the
+  post-install/upgrade message to avoid overwriting customized .ini files.
+---
+ PKGBUILD              | 60 ++++++++++++++++++++++---------------------
+ citrix-client.install |  3 +--
+ citrix-wfica.desktop  |  2 +-
+ ctxcwalogd.service    |  2 +-
+ ctxusbd.service       |  4 +--
+ wfica.sh              |  5 +++-
+ wfica_assoc.sh        |  5 +++-
+ 7 files changed, 44 insertions(+), 37 deletions(-)
+
+diff --git a/PKGBUILD b/PKGBUILD
+index 36b9ed2..89092b7 100644
+--- a/PKGBUILD
++++ b/PKGBUILD
+@@ -8,7 +8,7 @@
+ 
+ pkgname=icaclient
+ pkgver=26.08.0.225
+-pkgrel=5
++pkgrel=6
+ pkgdesc="Citrix Workspace App (a.k.a. ICAClient, Citrix Receiver)"
+ arch=(x86_64 aarch64)
+ url='https://www.citrix.com/downloads/workspace-app/linux/workspace-app-for-linux-latest.html'
+@@ -20,15 +20,17 @@ depends=(alsa-lib curl gst-plugins-base-libs libc++ libc++abi
+ depends_x86_64=(gpgme gtk3 libnotify libproxy pugixml)
+ # local change: 26.08's selfservice links libwebkit2gtk-4.1 (in extra), not 4.0
+ depends+=(webkit2gtk-4.1)
++# local addition: Arch/Omarchy moved openssl to 4.x; Citrix binaries link libssl.so.3
++depends+=(openssl-3)
+ conflicts=('bin32-citrix-client' 'citrix-client')
+ options=(!strip)
+ backup=('opt/Citrix/ICAClient/config/appsrv.ini'
+ 	'opt/Citrix/ICAClient/config/wfclient.ini'
+ 	'opt/Citrix/ICAClient/config/module.ini')
+-_dl_urls_="$(curl -sL "$url" | grep -F ".tar.gz?__gda__")"
++_dl_urls_="$(curl -fsSL --proto =https "$url" 2>/dev/null | grep -F ".tar.gz?__gda__")"
+ _dl_urls="$(echo "$_dl_urls_" | grep -F "$pkgver.tar.gz?__gda__")"
+-_source64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//.*/linuxx64-[^"]*)".*$|\1|p')"
+-_sourceaarch64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//.*/linuxarm64-[^"]*)".*$|\1|p')"
++_source64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//downloads\.citrix\.com/[^"]*/linuxx64-[^"]*)".*$|\1|p')"
++_sourceaarch64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//downloads\.citrix\.com/[^"]*/linuxarm64-[^"]*)".*$|\1|p')"
+ source=('citrix-configmgr.desktop'
+         'citrix-conncenter.desktop'
+         'citrix-wfica.desktop'
+@@ -41,12 +43,12 @@ source_x86_64=("$pkgname-x64-$pkgver.tar.gz::$_source64")
+ source_aarch64=("$pkgname-arm64-$pkgver.tar.gz::$_sourceaarch64")
+ sha256sums=('d87c996611b342aae3a9a7b593bd2101528a55dfbcaf25824839128a5b904ee2'
+             '1328eaff51642cb427f26fafcd7877739887f5a5294fa9e22431b96d53690230'
+-            '1dc6d6592fa08c44fb6a4efa0dc238e9e78352bb799ef2e1a92358b390868064'
++            'db30745082d3578c95084311680ff727f2631fc856fdfa3a880d3c9af9b0810d'
+             '3318fa499bdc3ede3e385577cc7de5b571e8fab563b0f738767f5d7791455288'
+-            'f7b8e9d0d793a2dfcba834f6612b4a6c17f33a4b605332cc5bbdebe4dc148483'
+-            'b7e10496712215bdec748d606e4273ffcc95c8ba7e4a2cf04c9d847fa18f47ac'
+-            'ac14afcd7eef72972c81a8c209ede99cf727e7dd55f30e9a80ddf05d71207dba'
+-            'daadbc8c4aac64900d3ce9e40f15f97abada30420d26be3bafdb0f11d02f595e')
++            'ad4f62d5f5cdb37fa0561b98166a2703cba36c99e2cde1f5d4280b411c246e11'
++            '996dfbe073629f8266e709fbb68ffe10f93126eda0cbe381400c36306bb0d8c9'
++            'abd9c3fda641c414363431074106f74b484ec3c8e3cd584e147acc33a1bb918d'
++            'e2cecb50b0acb34aab3288ec6c3938e2a1b053ebafdb7ecdb6f0ec60bd0f1c90')
+ sha256sums_x86_64=('4231d4c2550656f89ca05b53d70543391dbf7a0c18bc44b4f85184758c5cbaa0')
+ sha256sums_aarch64=('bbcf1e8c76b655c4f9d46ec72b62de1c7fc4f8d7222f40fb57928092afb1c7c3')
+ install=citrix-client.install
+@@ -67,8 +69,8 @@ _package_epa() {
+     tar -xzf "$epatmp/nsepa.tar.gz" -C "$epatmp"
+ 
+     install -d "$dst"
+-    install -m755 "$src/nsgcepa" "$dst/"
+-    install -m644 -t "$dst" "$src"/*.so "$src"/LinuxClientLibrary.so.sig \
++    install -m755 -t "$dst" "$src/nsgcepa" "$src"/*.so
++    install -m644 -t "$dst" "$src"/LinuxClientLibrary.so.sig \
+             "$src"/version.json "$src"/minversion.txt "$src"/releaseversion.txt \
+             "$src"/nsgcepa.desktop
+     install -m444 "$src/pubkey.asc" "$dst/"
+@@ -90,14 +92,17 @@ EOF
+     chmod 755 "${pkgdir}/usr/bin/nsgcepa"
+ 
+     # URL handler for nsgcepa:// links opened by the NetScaler Gateway login page
+-    sed -e 's|^Exec=.*|Exec=/usr/bin/nsgcepa %u|' \
+-        -e 's|^Name=.*|Name=Citrix Endpoint Analysis|' \
+-        -e 's|^Terminal=False|Terminal=false|' \
+-        -e 's|^Categories=.*|Categories=Network;|' \
+-        -e '/^Icon=$/d' \
+-        -e '/^Version=/d' \
+-        -e '$a NoDisplay=true' \
+-        "$src/nsgcepa.desktop" > "$epatmp/nsgcepa.desktop"
++    {
++        sed -e 's|^Exec=.*|Exec=/usr/bin/nsgcepa %u|' \
++            -e 's|^Name=.*|Name=Citrix Endpoint Analysis|' \
++            -e 's|^Terminal=False|Terminal=false|' \
++            -e 's|^Categories=.*|Categories=Network;|' \
++            -e '/^Icon=$/d' \
++            -e '/^Version=/d' \
++            -e '/^NoDisplay=/d' \
++            "$src/nsgcepa.desktop"
++        printf 'NoDisplay=true\n'
++    } > "$epatmp/nsgcepa.desktop"
+     install -Dm644 "$epatmp/nsgcepa.desktop" "${pkgdir}/usr/share/applications/nsgcepa.desktop"
+ }
+ 
+@@ -188,21 +193,18 @@ package() {
+     # create /config/.server to enable user customization using ~/.ICACLient/ overrides. Thanks Tomek
+     touch "${pkgdir}$ICAROOT/config/.server"
+ 
+-    # Install wrapper script
+-    install -m755 "${srcdir}/wfica.sh" "${pkgdir}$ICAROOT/wfica.sh"
+-
+-    ln -s gst_play1.0 "${pkgdir}/$ICAROOT/util/gst_play"
+-    ln -s gst_read1.0 "${pkgdir}/$ICAROOT/util/gst_read"
++    ln -s gst_play1.0 "${pkgdir}$ICAROOT/util/gst_play"
++    ln -s gst_read1.0 "${pkgdir}$ICAROOT/util/gst_read"
+ 
+     # Dirty Hack
+     # wfica expects {module,wfclient,apssrv}.ini in $ICAROOT/config
+     # sadly these configs differ slightly by locale
+     lang=${LANG%%_*}
+     lang=${lang:-'en'}
+-    [[ -d "${pkgdir}/$ICAROOT/nls/$lang" ]] || lang='en'
+-    cp "${pkgdir}$ICAROOT/nls/$lang/module.ini" "${pkgdir}/$ICAROOT/config/"
+-    cp "${pkgdir}$ICAROOT/nls/$lang/appsrv.template" "${pkgdir}/$ICAROOT/config/appsrv.ini"
+-    cp "${pkgdir}$ICAROOT/nls/$lang/wfclient.template" "${pkgdir}/$ICAROOT/config/wfclient.ini"
++    [[ -d "${pkgdir}$ICAROOT/nls/$lang" ]] || lang='en'
++    cp "${pkgdir}$ICAROOT/nls/$lang/module.ini" "${pkgdir}$ICAROOT/config/"
++    cp "${pkgdir}$ICAROOT/nls/$lang/appsrv.template" "${pkgdir}$ICAROOT/config/appsrv.ini"
++    cp "${pkgdir}$ICAROOT/nls/$lang/wfclient.template" "${pkgdir}$ICAROOT/config/wfclient.ini"
+ 
+     sed -i \
+         -e 's/Ceip=Enable/Ceip=Disable/' \
+@@ -217,7 +219,7 @@ package() {
+     install -Dm755 -t "${pkgdir}$ICAROOT" wfica.sh wfica_assoc.sh
+ 
+     chmod +x "${pkgdir}$ICAROOT"/util/{ctx_app_bind,ctxcwalogd,icalicense.sh,setlog}
+-    if [ $CARCH != 'aarch64' ]
++    if [ "$CARCH" != 'aarch64' ]
+     then
+         chmod +x "${pkgdir}$ICAROOT"/util/HdxRtcEngine
+     fi
+diff --git a/citrix-client.install b/citrix-client.install
+index 8323e2b..8d5caf9 100644
+--- a/citrix-client.install
++++ b/citrix-client.install
+@@ -1,10 +1,9 @@
+ post_install() {
+     instdir="/opt/Citrix/ICAClient"
+-    tmpdir="/tmp"
+ 
+     echo -e "\e[1;31m\nYou have to create '\e[1;33m\$HOME/.ICAClient/cache\e[1;31m' for each user who uses this program and then populate it with the appropriate ini files.  Copy paste the below to do this easily:\n"
+     echo -e "\e[1;39mmkdir -p \$HOME/.ICAClient/cache"
+-    echo -e "cp ${instdir}/config/{All_Regions,Trusted_Region,Unknown_Region,canonicalization,regions}.ini \$HOME/.ICAClient/\n"
++    echo -e "cp -n ${instdir}/config/{All_Regions,Trusted_Region,Unknown_Region,canonicalization,regions}.ini \$HOME/.ICAClient/\n"
+     echo -e "\e[0m"
+ 
+ }
+diff --git a/citrix-wfica.desktop b/citrix-wfica.desktop
+index d1729ed..19cc3a7 100644
+--- a/citrix-wfica.desktop
++++ b/citrix-wfica.desktop
+@@ -9,4 +9,4 @@ Categories=Application;Network;X-Red-Hat-Base;X-SuSE-Core-Internet;
+ MimeType=application/x-ica;
+ Icon=/opt/Citrix/ICAClient/icons/manager.png
+ TryExec=/opt/Citrix/ICAClient/wfica.sh
+-Exec=/opt/Citrix/ICAClient/wfica.sh
++Exec=/opt/Citrix/ICAClient/wfica.sh %f
+diff --git a/ctxcwalogd.service b/ctxcwalogd.service
+index 70bdbb9..d535b18 100644
+--- a/ctxcwalogd.service
++++ b/ctxcwalogd.service
+@@ -10,7 +10,7 @@ Type=forking
+ Restart=always
+ # /run/ctxcwalogd (= /var/run/ctxcwalogd), created on start, removed on stop
+ RuntimeDirectory=ctxcwalogd
+-RuntimeDirectoryMode=0700
++RuntimeDirectoryMode=0755
+ ExecStart=/opt/Citrix/ICAClient/util/ctxcwalogd
+ 
+ [Install]
+diff --git a/ctxusbd.service b/ctxusbd.service
+index 72f6750..dadb832 100644
+--- a/ctxusbd.service
++++ b/ctxusbd.service
+@@ -3,7 +3,7 @@
+ 
+ [Unit]
+ Description=Citrix Workspace App USB Forwarding Service
+-After=udev.service
++After=systemd-udevd.service
+ After=ctxcwalogd.service
+ Requires=ctxcwalogd.service
+ 
+@@ -12,7 +12,7 @@ Type=forking
+ Restart=always
+ # /run/ctxusbd (= /var/run/ctxusbd), created on start, removed on stop
+ RuntimeDirectory=ctxusbd
+-RuntimeDirectoryMode=0700
++RuntimeDirectoryMode=0755
+ ExecStart=/opt/Citrix/ICAClient/usb/ctxusbd
+ 
+ [Install]
+diff --git a/wfica.sh b/wfica.sh
+index b9d44af..6e8ba65 100755
+--- a/wfica.sh
++++ b/wfica.sh
+@@ -2,4 +2,7 @@
+ export ICAROOT=/opt/Citrix/ICAClient
+ # Citrix calls X11 directly; GTK on Wayland makes PrimaryAuthManager segfault.
+ export GDK_BACKEND=x11
+-exec ${ICAROOT}/wfica -file "$1"
++if [ -n "${1:-}" ]; then
++    exec "${ICAROOT}/wfica" -file "$1"
++fi
++exec "${ICAROOT}/wfica"
+diff --git a/wfica_assoc.sh b/wfica_assoc.sh
+index dafe7dc..faf540f 100755
+--- a/wfica_assoc.sh
++++ b/wfica_assoc.sh
+@@ -2,4 +2,7 @@
+ export ICAROOT=/opt/Citrix/ICAClient
+ # Citrix calls X11 directly; GTK on Wayland makes PrimaryAuthManager segfault.
+ export GDK_BACKEND=x11
+-exec ${ICAROOT}/wfica -associate -fileparam "$1"
++if [ -n "${1:-}" ]; then
++    exec "${ICAROOT}/wfica" -associate -fileparam "$1"
++fi
++exec "${ICAROOT}/wfica"
+-- 
+2.56.1
+
+
+From 87ad3774e04e278f010895e1bbb8015462aed5b2 Mon Sep 17 00:00:00 2001
+From: thejameslang <7258460+thejameslang@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:41:20 -0600
+Subject: [PATCH 7/7] local: bump to 26.11.0.103 (_dl_url, EPA/linuxepa.tar)
+
+---
+ PKGBUILD | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/PKGBUILD b/PKGBUILD
+index 89092b7..a430b41 100644
+--- a/PKGBUILD
++++ b/PKGBUILD
+@@ -7,11 +7,12 @@
+ # Contributor: Giorgio Azzinnaro <giorgio@azzinna.ro>
+ 
+ pkgname=icaclient
+-pkgver=26.08.0.225
+-pkgrel=6
++pkgver=26.11.0.103
++pkgrel=1
+ pkgdesc="Citrix Workspace App (a.k.a. ICAClient, Citrix Receiver)"
+ arch=(x86_64 aarch64)
+-url='https://www.citrix.com/downloads/workspace-app/linux/workspace-app-for-linux-latest.html'
++url='https://docs.citrix.com/us/en/citrix-workspace-app-for-linux/citrix-workspace-app-for-linux.html'
++_dl_url='https://www.citrix.com/downloads/workspace-app/linux/workspace-app-for-linux-2611.html'
+ license=(LicenseRef-Citrix)
+ depends=(alsa-lib curl gst-plugins-base-libs libc++ libc++abi
+          libsecret libvorbis libxaw libxml2-legacy libxp
+@@ -27,7 +28,7 @@ options=(!strip)
+ backup=('opt/Citrix/ICAClient/config/appsrv.ini'
+ 	'opt/Citrix/ICAClient/config/wfclient.ini'
+ 	'opt/Citrix/ICAClient/config/module.ini')
+-_dl_urls_="$(curl -fsSL --proto =https "$url" 2>/dev/null | grep -F ".tar.gz?__gda__")"
++_dl_urls_="$(curl -fsSL --proto =https "$_dl_url" 2>/dev/null | grep -F ".tar.gz?__gda__")"
+ _dl_urls="$(echo "$_dl_urls_" | grep -F "$pkgver.tar.gz?__gda__")"
+ _source64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//downloads\.citrix\.com/[^"]*/linuxx64-[^"]*)".*$|\1|p')"
+ _sourceaarch64=https:"$(echo "$_dl_urls" | sed -En 's|^.*rel="(//downloads\.citrix\.com/[^"]*/linuxarm64-[^"]*)".*$|\1|p')"
+@@ -49,8 +50,8 @@ sha256sums=('d87c996611b342aae3a9a7b593bd2101528a55dfbcaf25824839128a5b904ee2'
+             '996dfbe073629f8266e709fbb68ffe10f93126eda0cbe381400c36306bb0d8c9'
+             'abd9c3fda641c414363431074106f74b484ec3c8e3cd584e147acc33a1bb918d'
+             'e2cecb50b0acb34aab3288ec6c3938e2a1b053ebafdb7ecdb6f0ec60bd0f1c90')
+-sha256sums_x86_64=('4231d4c2550656f89ca05b53d70543391dbf7a0c18bc44b4f85184758c5cbaa0')
+-sha256sums_aarch64=('bbcf1e8c76b655c4f9d46ec72b62de1c7fc4f8d7222f40fb57928092afb1c7c3')
++sha256sums_x86_64=('e3d853ab082491b092f8291b77261fc0f75f1e792285de42f03be2f4ab8c933e')
++sha256sums_aarch64=('14e6d8f6b5fe9c10951026b49856810d8407bda955035396033d069362b621ae')
+ install=citrix-client.install
+ 
+ # Local addition. Mirrors what Citrix's hinst/nsepa .deb do, minus the parts that
+@@ -65,7 +66,7 @@ _package_epa() {
+ 
+     rm -rf "$epatmp"
+     mkdir -p "$epatmp"
+-    tar -xf "$ICADIR"/EPA/linuxvpn-*.tar -C "$epatmp" nsepa.tar.gz
++    tar -xf "$ICADIR"/EPA/linuxepa.tar -C "$epatmp" nsepa.tar.gz
+     tar -xzf "$epatmp/nsepa.tar.gz" -C "$epatmp"
+ 
+     install -d "$dst"
+-- 
+2.56.1
 

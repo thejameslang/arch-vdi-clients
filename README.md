@@ -9,22 +9,53 @@ Notes and package recipes for installing two VDI clients on Arch-based distros
 | Citrix Workspace app | AUR `icaclient` | **Yes**. The recipe is in [citrix/icaclient/](citrix/icaclient/) |
 
 Everything gets built in a temporary directory under `/tmp`, so nothing is left in
-your home folder. The packages are installed with pacman, so they can be removed
-cleanly with `pacman -R`.
+your home folder. The packages are installed with pacman and can be removed with
+`pacman -R` (optional per-user launchers/configs from `vdi-sandbox`, `vdi-scaling`,
+`horizon-light`, `/etc/omnissa/horizon-mandatory-config`, `IgnorePkg`, or an
+enabled `ctxusbd.service` are cleaned up separately).
 
-On Omarchy with a fractional monitor scale, also see
+For keeping both clients out of your real `$HOME` (including Omnissa's
+`~/omnissa-<user>` folder and Citrix's `~/.ICAClient`), see
+[Bubblewrap isolation](#bubblewrap-isolation-both-clients). On Omarchy with a
+fractional monitor scale, also see
 [Omarchy: display scaling](#omarchy-display-scaling-both-clients).
 
 If you use Claude Code, open it in this repo and ask it to set up the clients.
 [CLAUDE.md](CLAUDE.md) has the step-by-step instructions it follows.
 
+## Quick setup (one-shot script)
+
+On a fresh Omarchy / Arch laptop, [`setup.sh`](setup.sh) runs the full install in
+one go — updating the system (`omarchy update` on Omarchy, `pacman -Syu` on plain
+Arch/CachyOS), building both clients in `/tmp`, adding
+`IgnorePkg = icaclient`, disabling Omnissa telemetry, enabling Bubblewrap
+isolation (`sandbox/vdi-sandbox`), and applying `omarchy/vdi-scaling` only if
+Hyprland reports a fractional monitor scale:
+
+```sh
+./setup.sh --dry-run    # preview what will run
+./setup.sh              # full setup (prompts to inspect Horizon's AUR PKGBUILD)
+```
+
+Setting up multiple laptops? Build once and reuse the `.pkg.tar.zst` files:
+
+```sh
+# Laptop 1: build, install, and save the packages
+./setup.sh --keep-pkgs ./built-pkgs
+
+# Laptops 2–4: copy ./built-pkgs over and install without rebuilding
+./setup.sh --from-pkgs ./built-pkgs
+```
+
+Run `./setup.sh --help` for flags (`--citrix-only`, `--horizon-only`,
+`--no-sandbox`, `--no-scaling`, `--scale 1.5`, `--no-sync`, `--yes`).
+
 ## Citrix: what's customised
 
 Starting from the AUR `icaclient` package (base commit `77eafb5`, 26.04.10.1):
 
-1. **Version bump to 26.08.0.225.** The AUR package was out of date. Its download
-   only works for the version currently listed on Citrix's download page. The
-   checksum used is the SHA-256 that **Citrix publishes** on that page.
+1. **Version bump to 26.11.0.103.** Uses Citrix's version-pinned download page
+   (`_dl_url`) and the SHA-256 that **Citrix publishes** on that page.
 2. **NetScaler Gateway Endpoint Analysis (EPA)**, installed to
    `/opt/Citrix/Browser-EPA`. It's what runs when a gateway asks for a device check
    (`nsgcepa://` links).
@@ -43,25 +74,28 @@ Starting from the AUR `icaclient` package (base commit `77eafb5`, 26.04.10.1):
    `citrixweb://`, `citrixapp://`, `.cr` store files, plus the `.ica`/`.cr` MIME
    definitions. These make the web portal's "detect Workspace" step work, along
    with the in-app sign-in.
-4. **Depends on `webkit2gtk-4.1`** (in Arch's official repos). Version 26.08's app
-   window ("selfservice") needs it. The old `webkit2gtk`/`libsoup` optional
-   dependencies are gone.
+4. **Depends on `webkit2gtk-4.1` and `openssl-3`** (both in Arch's official
+   repos). Version 26.08's app window ("selfservice") needs `webkit2gtk-4.1` (the
+   old `webkit2gtk`/`libsoup` optional dependencies are gone), and `openssl-3`
+   provides `libssl.so.3` now that `core/openssl` has moved to OpenSSL 4.x.
 5. **systemd units** (`ctxcwalogd.service`, `ctxusbd.service`) are installed with
    mode 644 instead of 755. Their runtime folders under `/run` are managed with
-   `RuntimeDirectory=` instead of `mkdir`/`rm -rf` on `/var/run`. `ctxusbd` also
-   has `After=ctxcwalogd.service`. It already had `Requires=`, but without an
-   ordering line systemd could start both at the same time.
-6. **Runs Citrix on X11 (XWayland).** Every Citrix launcher, URL/file handler and
-   wrapper script sets `GDK_BACKEND=x11`. Citrix's sign-in helpers call X11
-   directly, and with GTK on Wayland `PrimaryAuthManager` segfaults (jumps to
-   address 0) as soon as the sign-in window opens, so adding a store fails. Seen
-   on Omarchy/Hyprland, which sets `GDK_BACKEND=wayland,x11,*` for the whole
-   session. The helpers it starts (`AuthManagerDaemon`, `PrimaryAuthManager`)
-   inherit the setting. Nothing outside Citrix changes. After installing, quit
-   Citrix completely once, because helpers that are still running keep their old
-   setting.
+   `RuntimeDirectory=` (`RuntimeDirectoryMode=0755`) instead of `mkdir`/`rm -rf`
+   on `/var/run`. `ctxusbd` orders after `systemd-udevd.service` (Arch's real udev
+   unit name) and `ctxcwalogd.service` (matching `Requires=`).
+6. **Runs Citrix on X11 (XWayland) and fixes launcher arg handling.** Every Citrix
+   launcher, URL/file handler and wrapper script sets `GDK_BACKEND=x11`. Citrix's
+   sign-in helpers call X11 directly, and with GTK on Wayland `PrimaryAuthManager`
+   segfaults (jumps to address 0) as soon as the sign-in window opens, so adding a
+   store fails. Seen on Omarchy/Hyprland, which sets `GDK_BACKEND=wayland,x11,*`
+   for the whole session. The helpers it starts (`AuthManagerDaemon`,
+   `PrimaryAuthManager`) inherit the setting. Nothing outside Citrix changes.
+   `citrix-wfica.desktop` passes `%f` to `wfica.sh`, and `wfica.sh`/`wfica_assoc.sh`
+   handle zero-argument launches safely. After installing, quit Citrix completely
+   once, because helpers that are still running keep their old setting.
 
-`citrix/local-changes.patch` holds the same changes as git patches, to re-apply on
+`citrix/local-changes.patch` holds the same changes as git patches (excluding
+`.SRCINFO`, which is regenerated via `makepkg --printsrcinfo`), to re-apply on
 top of a newer AUR version.
 
 The usual Citrix telemetry settings come from the AUR package (`EnableCeip=Disable`,
@@ -90,8 +124,12 @@ Each user needs:
 
 ```sh
 mkdir -p ~/.ICAClient/cache
-cp /opt/Citrix/ICAClient/config/{All_Regions,Trusted_Region,Unknown_Region,canonicalization,regions}.ini ~/.ICAClient/
+cp -n /opt/Citrix/ICAClient/config/{All_Regions,Trusted_Region,Unknown_Region,canonicalization,regions}.ini ~/.ICAClient/
 ```
+
+(If you use `sandbox/vdi-sandbox`, it seeds `$SANDBOX_HOME/.ICAClient/`
+automatically on launch, so you don't need to create `~/.ICAClient` in your real
+home folder.)
 
 pacman prints that reminder on every install **and upgrade**. You only need to do it
 once.
@@ -111,6 +149,53 @@ sudo systemctl enable --now ctxusbd
 It pulls in `ctxcwalogd` (the log writer) automatically. Not tested on this setup
 yet.
 
+## Bubblewrap isolation (both clients)
+
+Both VDI clients are proprietary binaries that write folders directly into `$HOME`
+(Omnissa creates `~/.omnissa` and `~/omnissa-<user>`; Citrix creates `~/.ICAClient`).
+[`sandbox/vdi-sandbox`](sandbox/vdi-sandbox) runs either or both clients inside
+Bubblewrap (`bwrap`) with a read-only `/` and a per-client fake `$HOME` under
+`~/.local/share/vdi-sandbox/{citrix,horizon}`:
+
+```sh
+sandbox/vdi-sandbox install            # wrap installed Citrix & Horizon launchers
+# or: sandbox/vdi-sandbox install horizon
+# or: sandbox/vdi-sandbox install citrix
+pkill -f '^/opt/Citrix/ICAClient/'     # quit running Citrix helpers so they restart sandboxed
+```
+
+Because `bwrap` bind-mounts the sandbox directory directly over `$HOME` inside the
+client's mount namespace, it catches both `$HOME` lookups and `getpwuid()`
+(`/etc/passwd`) lookups — keeping your real `~` clean and isolating both clients
+from personal files (`~/.ssh`, browser profiles, documents).
+
+How it works:
+- Installs `~/.local/bin/vdi-sandbox` and writes per-user launcher overrides to
+  `~/.local/share/applications/` (`citrix-*.desktop`, `nsgcepa.desktop`,
+  `horizon.client.desktop`), without touching `/usr/share/applications/`.
+- Shares `/tmp` and `$XDG_RUNTIME_DIR` (XWayland, Wayland, PipeWire, D-Bus) and
+  `/dev` (GPU/VA-API, audio, webcam), and leaves PID/network namespaces shared so
+  Citrix's background helpers and NetScaler EPA continue to work.
+- Automatically `--ro-bind`s single file arguments under `$HOME` (so opening a
+  downloaded `.ica` or `.cr` file from `~/Downloads` works without exposing the
+  rest of `~/Downloads`) and seeds Citrix's `.ICAClient` region `.ini` files inside
+  the sandbox home.
+- Optional extra folders (for example for client drive redirection or file upload)
+  can be listed one per line in `~/.config/vdi-sandbox/<client>.binds` (append
+  `:ro` for read-only) or passed via `VDI_SANDBOX_BINDS`.
+- Composes cleanly with [`omarchy/vdi-scaling`](omarchy/vdi-scaling) in either
+  order. Re-run `vdi-sandbox install` after a Citrix or Horizon upgrade to pick up
+  upstream launcher changes. Undo with `sandbox/vdi-sandbox --remove` (sandbox data
+  under `~/.local/share/vdi-sandbox/` is preserved until you remove it manually).
+
+Notes:
+- Subscribed Citrix desktop launchers (`Citrix_*.desktop`) created by `selfservice`
+  stay inside the sandbox home rather than `~/.local/share/applications`; start
+  sessions from Citrix Workspace or your browser portal instead.
+- Browser-initiated sign-in (`vmware-view://`, `nsgcepa://`, `receiver://`, `.ica`)
+  works normally; if a client tries to spawn your browser from *inside* the sandbox
+  for external OAuth, it won't see your host browser profile.
+
 ## Omarchy: display scaling (both clients)
 
 With a fractional monitor scale (for example 1.5 on a 1920×1200 laptop panel), both
@@ -118,8 +203,9 @@ clients come out at the wrong size, and a scale set inside the remote Windows
 desktop resets to 100% at the next logon.
 
 Why: both clients are X11/GTK apps. Omarchy runs X11 apps unscaled
-(`xwayland:force_zero_scaling = true`) and sets `GDK_SCALE=2` for them
-(`omarchy_gdk_scale` in `~/.config/hypr/monitors.lua`). Both clients also send the
+(`xwayland:force_zero_scaling = true`) and derives `GDK_SCALE` from your monitor
+settings (`monitors.lua` / `monitor-settings.lua`, defaulting to `2` on HiDPI/fractional
+scales). Both clients also send the
 local DPI to the remote desktop at every logon (Citrix "DPI matching", Horizon "DPI
 Synchronization", which is set by policy on the remote side), so Windows ends up at
 200% with `GDK_SCALE=2`, or at 100% with `GDK_SCALE=1`. `GDK_SCALE` only accepts
@@ -133,15 +219,16 @@ scale of the first Hyprland monitor or the one you pass:
 
 ```sh
 omarchy/vdi-scaling          # or: omarchy/vdi-scaling 1.5
-pkill -f /opt/Citrix/ICAClient/   # quit running Citrix helpers so they pick it up
+pkill -f '^/opt/Citrix/ICAClient/'   # quit running Citrix helpers so they pick it up
 ```
 
-It writes per-user copies of the Citrix and Horizon launchers to
-`~/.local/share/applications`, with the scale settings added to each `Exec=` line.
-It also edits the launchers Citrix generates there for subscribed desktops.
-Package files aren't touched. If a per-user `horizon.client.desktop` already
-exists (for example from `horizon-light`), the script edits that copy. Running it
-again replaces the values. `omarchy/vdi-scaling --remove` undoes it.
+It writes per-user copies of the Citrix (`citrix-*.desktop`, `nsgcepa.desktop`)
+and Horizon launchers to `~/.local/share/applications`, with the scale settings
+added to each `Exec=` line, and also edits any `Citrix_*.desktop` launchers Citrix
+generates there for subscribed desktops. Package files aren't touched. Each run
+rebuilds from `/usr/share/applications` while preserving any active `vdi-sandbox`
+or `horizon-light` wrapper, so re-running after a package upgrade picks up upstream
+launcher changes. `omarchy/vdi-scaling --remove` undoes it cleanly.
 
 Run it again:
 - after a Citrix or Horizon upgrade, since the copies don't pick up upstream

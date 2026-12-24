@@ -9,4 +9,4 @@ Categories=Application;Network;X-Red-Hat-Base;X-SuSE-Core-Internet;
 MimeType=application/x-ica;
 Icon=/opt/Citrix/ICAClient/icons/manager.png
 TryExec=/opt/Citrix/ICAClient/wfica.sh
-Exec=/opt/Citrix/ICAClient/wfica.sh
+Exec=/opt/Citrix/ICAClient/wfica.sh %f
