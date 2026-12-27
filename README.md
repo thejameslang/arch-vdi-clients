@@ -94,6 +94,12 @@ Starting from the AUR `icaclient` package (base commit `77eafb5`, 26.04.10.1):
    handle zero-argument launches safely. After installing, quit Citrix completely
    once, because helpers that are still running keep their old setting.
 
+7. **Disables Citrix Shield connection leasing** (`ConnectionLeasingEnabled=false`,
+   `LeaseLaunchEnabledForSTAError=false` in `AuthManConfig.xml`). Shield writes
+   a multi-line PEM RSA private key (`com.citrix.shield.secret`) into
+   `gnome-keyring`, which triggers a `gnome-keyring` bug that corrupts plaintext
+   (passwordless) default keyrings such as Omarchy's.
+
 `citrix/local-changes.patch` holds the same changes as git patches (excluding
 `.SRCINFO`, which is regenerated via `makepkg --printsrcinfo`), to re-apply on
 top of a newer AUR version.
@@ -173,9 +179,15 @@ How it works:
 - Installs `~/.local/bin/vdi-sandbox` and writes per-user launcher overrides to
   `~/.local/share/applications/` (`citrix-*.desktop`, `nsgcepa.desktop`,
   `horizon.client.desktop`), without touching `/usr/share/applications/`.
-- Shares `/tmp` and `$XDG_RUNTIME_DIR` (XWayland, Wayland, PipeWire, D-Bus) and
-  `/dev` (GPU/VA-API, audio, webcam), and leaves PID/network namespaces shared so
+- Shares `/tmp` and `$XDG_RUNTIME_DIR` (XWayland, Wayland, PipeWire) and `/dev`
+  (GPU/VA-API, audio, webcam), and leaves PID/network namespaces shared so
   Citrix's background helpers and NetScaler EPA continue to work.
+- Masks `$XDG_RUNTIME_DIR/keyring`, unsets `GNOME_KEYRING_CONTROL`, and filters
+  the D-Bus session bus through `xdg-dbus-proxy` so sandboxed clients cannot read
+  or corrupt the host's `gnome-keyring` (`org.freedesktop.secrets`,
+  `org.gnome.keyring`, `org.freedesktop.portal.Secret`) or reach `systemd1`,
+  while desktop notifications and `OpenURI` portals still work. (Fails closed by
+  disabling session D-Bus if `xdg-dbus-proxy` is unavailable.)
 - Automatically `--ro-bind`s single file arguments under `$HOME` (so opening a
   downloaded `.ica` or `.cr` file from `~/Downloads` works without exposing the
   rest of `~/Downloads`) and seeds Citrix's `.ICAClient` region `.ini` files inside

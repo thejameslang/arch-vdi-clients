@@ -6,6 +6,9 @@
 #   ~/.local/share/vdi-sandbox/<citrix|horizon>
 # Inside the sandbox, $HOME is bound to that directory, so neither client can
 # see your real home folder (SSH keys, browser profiles, documents, etc.).
+# The host keyring ($XDG_RUNTIME_DIR/keyring) is hidden and the D-Bus session
+# bus is filtered through xdg-dbus-proxy so sandboxed clients cannot read or
+# corrupt the host's gnome-keyring (e.g. Citrix Shield's multi-line PEM keys).
 # Single files passed on the command line (such as .ica or .cr files in
 # ~/Downloads) are automatically bind-mounted read-only.
 #
@@ -163,6 +166,66 @@ rewrite_desktop() {
   done < "$sys"
 }
 
+# Ensure a persistent, filtered xdg-dbus-proxy socket exists for $client so
+# sandboxed apps cannot reach the host keyring (org.freedesktop.secrets /
+# org.gnome.keyring / org.freedesktop.portal.Secret) or systemd1, while
+# portals like OpenURI and desktop notifications still work.
+# A persistent per-client proxy is used because Citrix background daemons
+# (AuthManagerDaemon, icasessionmgr, wfica) outlive short-lived launchers.
+ensure_dbus_proxy() {
+  local client="$1" host_bus="$2" proxy_dir="$3"
+  local proxy_sock="$proxy_dir/bus"
+  local proxy_pid_file="$proxy_dir/proxy.pid"
+  local proxy_lock="$proxy_dir/proxy.lock"
+
+  mkdir -p "$proxy_dir"
+  chmod 700 "$proxy_dir"
+
+  (
+    flock 9
+    local pid=""
+    if [ -f "$proxy_pid_file" ]; then
+      pid=$(cat "$proxy_pid_file" 2>/dev/null || true)
+    fi
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null \
+       && [ -r "/proc/$pid/comm" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "xdg-dbus-proxy" ] \
+       && [ -S "$proxy_sock" ]; then
+      exit 0
+    fi
+
+    rm -f -- "$proxy_sock" "$proxy_pid_file"
+    nohup xdg-dbus-proxy "$host_bus" "$proxy_sock" \
+      --filter \
+      --talk=org.freedesktop.Notifications \
+      --talk=org.freedesktop.ScreenSaver \
+      --talk=org.gnome.SessionManager \
+      --talk=org.a11y.Bus \
+      --call=org.freedesktop.portal.Desktop=org.freedesktop.portal.OpenURI.* \
+      --call=org.freedesktop.portal.Desktop=org.freedesktop.portal.Settings.* \
+      --call=org.freedesktop.portal.Desktop=org.freedesktop.portal.FileChooser.* \
+      --call=org.freedesktop.portal.Desktop=org.freedesktop.portal.Request.* \
+      --call=org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.* \
+      --broadcast=org.freedesktop.portal.Desktop=org.freedesktop.portal.Settings.SettingChanged \
+      --broadcast=org.freedesktop.portal.Desktop=org.freedesktop.portal.Request.Response \
+      </dev/null >/dev/null 2>&1 9>&- &
+    pid=$!
+
+    local i
+    for ((i = 0; i < 50; i++)); do
+      if [ -S "$proxy_sock" ]; then
+        printf '%s\n' "$pid" > "$proxy_pid_file"
+        exit 0
+      fi
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.02
+    done
+
+    kill "$pid" 2>/dev/null || true
+    rm -f -- "$proxy_sock" "$proxy_pid_file"
+    exit 1
+  ) 9>"$proxy_lock"
+}
+
 cmd_run() {
   local client="${1:-}"
   validate_client "$client"
@@ -221,8 +284,46 @@ cmd_run() {
     --bind /tmp /tmp
   )
 
+  bwrap_args+=(
+    --unsetenv GNOME_KEYRING_CONTROL
+    --unsetenv GNOME_KEYRING_PID
+  )
+
   if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ]; then
     bwrap_args+=(--bind "$XDG_RUNTIME_DIR" "$XDG_RUNTIME_DIR")
+
+    # Mask the host gnome-keyring socket directory inside the sandbox.
+    if [ -e "$XDG_RUNTIME_DIR/keyring" ]; then
+      bwrap_args+=(--tmpfs "$XDG_RUNTIME_DIR/keyring")
+    fi
+
+    # Filter the session D-Bus so sandboxed apps cannot reach org.freedesktop.secrets,
+    # org.gnome.keyring, or org.freedesktop.portal.Secret. Fail closed if the proxy
+    # is unavailable rather than leaking the host keyring.
+    local host_bus="${DBUS_SESSION_BUS_ADDRESS:-}"
+    if [ -z "$host_bus" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+      host_bus="unix:path=$XDG_RUNTIME_DIR/bus"
+    fi
+    if [ -n "$host_bus" ]; then
+      local proxy_dir="$XDG_RUNTIME_DIR/vdi-sandbox-$client"
+      local proxy_sock="$proxy_dir/bus"
+      if command -v xdg-dbus-proxy >/dev/null && ensure_dbus_proxy "$client" "$host_bus" "$proxy_dir"; then
+        if [ -e "$XDG_RUNTIME_DIR/bus" ]; then
+          bwrap_args+=(--bind "$proxy_sock" "$XDG_RUNTIME_DIR/bus")
+          bwrap_args+=(--setenv DBUS_SESSION_BUS_ADDRESS "unix:path=$XDG_RUNTIME_DIR/bus")
+        else
+          bwrap_args+=(--setenv DBUS_SESSION_BUS_ADDRESS "unix:path=$proxy_sock")
+        fi
+      else
+        echo "vdi-sandbox: warning: xdg-dbus-proxy unavailable; disabling session D-Bus inside sandbox" >&2
+        if [ -e "$XDG_RUNTIME_DIR/bus" ]; then
+          bwrap_args+=(--ro-bind /dev/null "$XDG_RUNTIME_DIR/bus")
+        fi
+        bwrap_args+=(--unsetenv DBUS_SESSION_BUS_ADDRESS)
+      fi
+    fi
+  elif [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    bwrap_args+=(--unsetenv DBUS_SESSION_BUS_ADDRESS)
   fi
 
   bwrap_args+=(--bind "$sandbox_home" "$real_home")

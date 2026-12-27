@@ -8,7 +8,7 @@
 
 pkgname=icaclient
 pkgver=26.11.0.103
-pkgrel=1
+pkgrel=2
 pkgdesc="Citrix Workspace App (a.k.a. ICAClient, Citrix Receiver)"
 arch=(x86_64 aarch64)
 url='https://docs.citrix.com/us/en/citrix-workspace-app-for-linux/citrix-workspace-app-for-linux.html'
@@ -211,6 +211,14 @@ package() {
         -e 's/Ceip=Enable/Ceip=Disable/' \
         -e 's/DisableHeartBeat=False/DisableHeartBeat=True/' \
         "${pkgdir}$ICAROOT/config/module.ini"
+
+    # local change: disable Shield connection leasing; it stores a multi-line PEM
+    # RSA key (com.citrix.shield.secret) in gnome-keyring, which corrupts plaintext
+    # (passwordless) default keyrings such as Omarchy's.
+    sed -i \
+        -e 's|<ConnectionLeasingEnabled>true</ConnectionLeasingEnabled>|<ConnectionLeasingEnabled>false</ConnectionLeasingEnabled>|' \
+        -e 's|<LeaseLaunchEnabledForSTAError>true</LeaseLaunchEnabledForSTAError>|<LeaseLaunchEnabledForSTAError>false</LeaseLaunchEnabledForSTAError>|' \
+        "${pkgdir}$ICAROOT/config/AuthManConfig.xml"
     cd "${srcdir}"
     # install freedesktop.org files
     install -Dm644 -t "$pkgdir"/usr/share/applications citrix-{configmgr,conncenter,workspace,wfica}.desktop

@@ -1,7 +1,7 @@
 pkgbase = icaclient
 	pkgdesc = Citrix Workspace App (a.k.a. ICAClient, Citrix Receiver)
 	pkgver = 26.11.0.103
-	pkgrel = 1
+	pkgrel = 2
 	url = https://docs.citrix.com/us/en/citrix-workspace-app-for-linux/citrix-workspace-app-for-linux.html
 	install = citrix-client.install
 	arch = x86_64

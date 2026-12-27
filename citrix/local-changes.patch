@@ -1,7 +1,7 @@
 From 98c945e8905b25b541d94b93e0b447ca0170a7be Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 08:44:58 -0600
-Subject: [PATCH 1/7] local: bump to 26.08.0.225 (Citrix-published sha256), add
+Subject: [PATCH 1/8] local: bump to 26.08.0.225 (Citrix-published sha256), add
  NetScaler EPA
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -112,7 +112,7 @@ index b23f461..3d10225 100644
 From 623ee0c1eb93e64561ba3dd89f2a3c4cb7f61b8d Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 18:52:31 -0600
-Subject: [PATCH 2/7] local: register Citrix URL/file handlers, depend on
+Subject: [PATCH 2/8] local: register Citrix URL/file handlers, depend on
  webkit2gtk-4.1
 
 Adds the handlers Citrix's hinst installs (receiver://, citrixauthwebviewdone://,
@@ -211,7 +211,7 @@ index 3d10225..2d77732 100644
 From 90ea373333fb125f7e6f34612d55fc64b86bd779 Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 20:16:40 -0600
-Subject: [PATCH 3/7] local: systemd units mode 644, RuntimeDirectory= instead
+Subject: [PATCH 3/8] local: systemd units mode 644, RuntimeDirectory= instead
  of /var/run mkdir/rm
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -310,7 +310,7 @@ index 49d8e76..b043729 100644
 From 07aabf5dec944d81668eba4049e6cb8f48e13121 Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 20:34:03 -0600
-Subject: [PATCH 4/7] local: order ctxusbd after ctxcwalogd (After= to match
+Subject: [PATCH 4/8] local: order ctxusbd after ctxcwalogd (After= to match
  Requires=)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -360,7 +360,7 @@ index b043729..72f6750 100644
 From 6197cec1bb90d735c3a159fcc5bbbf80f8c6ef77 Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 21:00:47 -0600
-Subject: [PATCH 5/7] local: run Citrix with GDK_BACKEND=x11
+Subject: [PATCH 5/8] local: run Citrix with GDK_BACKEND=x11
 
 Citrix's auth helpers call X11 directly (gdk_x11_*, XSendEvent). With GTK
 on Wayland (Omarchy sets GDK_BACKEND=wayland,x11,*), PrimaryAuthManager
@@ -495,7 +495,7 @@ index bea0685..dafe7dc 100755
 From 88ee0c780eda2af710b691252f9fc2ecaf29fe61 Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 22:37:14 -0600
-Subject: [PATCH 6/7] local: fix openssl-3 dep, curl scrape, EPA perms, systemd
+Subject: [PATCH 6/8] local: fix openssl-3 dep, curl scrape, EPA perms, systemd
  units, wrappers (pkgrel 6)
 
 - PKGBUILD (pkgrel 6): depend on openssl-3 (Citrix binaries link libssl.so.3
@@ -742,7 +742,7 @@ index dafe7dc..faf540f 100755
 From 87ad3774e04e278f010895e1bbb8015462aed5b2 Mon Sep 17 00:00:00 2001
 From: thejameslang <7258460+thejameslang@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 23:41:20 -0600
-Subject: [PATCH 7/7] local: bump to 26.11.0.103 (_dl_url, EPA/linuxepa.tar)
+Subject: [PATCH 7/8] local: bump to 26.11.0.103 (_dl_url, EPA/linuxepa.tar)
 
 ---
  PKGBUILD | 15 ++++++++-------
@@ -797,6 +797,50 @@ index 89092b7..a430b41 100644
      tar -xzf "$epatmp/nsepa.tar.gz" -C "$epatmp"
  
      install -d "$dst"
+-- 
+2.56.1
+
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: thejameslang <7258460+thejameslang@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 13:05:00 -0600
+Subject: [PATCH 8/8] local: disable Shield connection leasing in AuthManConfig.xml
+
+Citrix Shield connection leasing stores a multi-line PEM RSA private key
+(com.citrix.shield.secret) in gnome-keyring, which triggers a gnome-keyring
+bug that corrupts plaintext (passwordless) default keyrings such as Omarchy's.
+---
+ PKGBUILD | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/PKGBUILD b/PKGBUILD
+index a430b41..af4c5ba 100644
+--- a/PKGBUILD
++++ b/PKGBUILD
+@@ -8,7 +8,7 @@
+ 
+ pkgname=icaclient
+ pkgver=26.11.0.103
+-pkgrel=1
++pkgrel=2
+ pkgdesc="Citrix Workspace App (a.k.a. ICAClient, Citrix Receiver)"
+ arch=(x86_64 aarch64)
+ url='https://docs.citrix.com/us/en/citrix-workspace-app-for-linux/citrix-workspace-app-for-linux.html'
+@@ -211,6 +211,14 @@ package() {
+         -e 's/Ceip=Enable/Ceip=Disable/' \
+         -e 's/DisableHeartBeat=False/DisableHeartBeat=True/' \
+         "${pkgdir}$ICAROOT/config/module.ini"
++
++    # local change: disable Shield connection leasing; it stores a multi-line PEM
++    # RSA key (com.citrix.shield.secret) in gnome-keyring, which corrupts plaintext
++    # (passwordless) default keyrings such as Omarchy's.
++    sed -i \
++        -e 's|<ConnectionLeasingEnabled>true</ConnectionLeasingEnabled>|<ConnectionLeasingEnabled>false</ConnectionLeasingEnabled>|' \
++        -e 's|<LeaseLaunchEnabledForSTAError>true</LeaseLaunchEnabledForSTAError>|<LeaseLaunchEnabledForSTAError>false</LeaseLaunchEnabledForSTAError>|' \
++        "${pkgdir}$ICAROOT/config/AuthManConfig.xml"
+     cd "${srcdir}"
+     # install freedesktop.org files
+     install -Dm644 -t "$pkgdir"/usr/share/applications citrix-{configmgr,conncenter,workspace,wfica}.desktop
 -- 
 2.56.1
 

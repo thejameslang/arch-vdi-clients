@@ -305,12 +305,15 @@ fi
 
 install_sandbox() {
   step "Bubblewrap home isolation (sandbox/vdi-sandbox)"
-  if ! command -v bwrap >/dev/null; then
-    echo "Installing bubblewrap..."
+  local missing_pkgs=()
+  command -v bwrap >/dev/null || missing_pkgs+=(bubblewrap)
+  command -v xdg-dbus-proxy >/dev/null || missing_pkgs+=(xdg-dbus-proxy)
+  if [ ${#missing_pkgs[@]} -gt 0 ]; then
+    echo "Installing ${missing_pkgs[*]}..."
     if [ "$IS_OMARCHY" -eq 1 ]; then
-      run_cmd omarchy pkg add bubblewrap
+      run_cmd omarchy pkg add "${missing_pkgs[@]}"
     else
-      run_cmd sudo pacman -S --needed bubblewrap
+      run_cmd sudo pacman -S --needed "${missing_pkgs[@]}"
     fi
   fi
   local target="all"
